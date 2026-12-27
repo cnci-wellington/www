@@ -1,5 +1,6 @@
 // The website of CNCI Wellington on Cloudflare: Workers & Pages > Create application > From Git repository > this repository.
 // Cloudflare reads this file. The first part of the address is the name: www.cnciwellington.workers.dev
+// No password goes in here: ADMIN_PASSWORD is a secret that you add in the dashboard (see README.md).
 {
   "name": "www",
   "main": "worker.js",
@@ -8,6 +9,11 @@
     "directory": "./public",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/", "/draft"]
-  }
+    "run_worker_first": ["/", "/draft", "/draft/*", "/posts", "/posts/*", "/events", "/events/*", "/contact", "/contact/", "/join", "/join/", "/pictures/*", "/admin", "/admin/", "/admin/api/*", "/admin/look/*"]
+  },
+  // The posts, the events, the two pages and their pictures. Cloudflare makes this database by itself the first time
+  "d1_databases": [{ "binding": "DB", "database_name": "cnci-website" }],
+  // Keep what was added in the dashboard when the website is built again
+  "keep_vars": true,
+  "observability": { "enabled": true }
 }

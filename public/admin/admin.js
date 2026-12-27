@@ -1,0 +1,328 @@
+/* The admin page: posts, events, Contact us, Join us. The server checks everything again (admin.js in the main folder). */
+import { toHtml, clean, esc, address } from '/js/text.js';
+import { here, dated, when, dayWords, isDay } from '/js/dates.js';
+
+const app = document.getElementById('app'), $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+let all = null;                    // what the server gave: the list of posts and events, the two pages
+let open = null;                   // what is being written: { unsaved() }
+const today = () => here().day, base = () => all.ready ? '' : '/draft';
+const WORDS = { post: { one: 'post', many: 'Posts', add: 'New post' }, event: { one: 'event', many: 'Events', add: 'New event' } };
+
+// ---- talking to the server
+class Problem extends Error { constructor(say, status = 0, more = {}) { super(say); this.status = status; this.more = more; } }
+async function ask(path, { method = 'GET', data, file } = {}) {
+  let r; try { r = await fetch('/admin/api/' + path, { method, credentials: 'same-origin', ...(file ? { body: file, headers: { 'Content-Type': file.type } } : data ? { body: JSON.stringify(data), headers: { 'Content-Type': 'application/json' } } : {}) }); } catch { throw new Problem('The website can’t be reached. Check the internet connection, and try again.'); }
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && path !== 'login') { await signInAgain(); return ask(path, { method, data, file }); }      // what is being written stays where it is
+  if (!r.ok) throw new Problem(j.say || 'That didn’t work. Try again in a moment.', r.status, j);
+  return j;
+}
+
+// ---- small things
+let noteTimer; function note(words, bad = false, link = '') {
+  let n = $('.note-bar'); if (!n) { n = document.createElement('div'); n.className = 'note-bar'; n.setAttribute('role', 'status'); document.body.append(n); }
+  n.className = 'note-bar on' + (bad ? ' bad' : ''); n.innerHTML = `<span>${esc(words)}</span>${link}`; clearTimeout(noteTimer); noteTimer = setTimeout(() => n.classList.remove('on'), bad ? 9000 : 6000);
+}
+const failed = e => note(e instanceof Problem ? e.message : 'Something went wrong. Try again.', true);
+// A question with buttons. Gives back the value of the button, or '' for Escape
+function question(html, buttons) {
+  return new Promise(done => {
+    const d = document.createElement('dialog'); d.className = 'ask-box';
+    d.innerHTML = `<form method="dialog">${html}<p class="buttons">${buttons.map(([v, w, c = '']) => `<button value="${v}" class="${c}">${esc(w)}</button>`).join('')}</p></form>`;
+    d.addEventListener('close', () => { done(d.returnValue); d.remove(); }); document.body.append(d); d.showModal(); d.input = $('input', d); (d.input || $('button', d)).focus(); question.last = d;
+  });
+}
+const leaveIt = async () => !open?.unsaved() || await question('<h2>Your text isn’t saved yet</h2><p>If you leave now, the changes are gone.</p>', [['stay', 'Keep writing', 'main'], ['leave', 'Leave without saving']]) === 'leave';
+addEventListener('beforeunload', e => { if (open?.unsaved()) e.preventDefault(); });
+
+// ---- signing in
+const form = (again = false) => `<form class="sign-in"><p class="wrong" role="alert"></p>
+<label>Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+<button class="main">${again ? 'Sign in again' : 'Sign in'}</button></form>`;
+function wire(f, done) {
+  f.addEventListener('submit', async e => {
+    e.preventDefault(); const b = $('button', f), w = $('.wrong', f); b.disabled = true; w.textContent = '';
+    try { await ask('login', { method: 'POST', data: { username: f.username.value, password: f.password.value } }); done(); }
+    catch (x) { w.textContent = x.message; if (x.status === 401) { f.password.value = ''; f.password.focus(); } }
+    b.disabled = false;
+  });
+}
+function signIn() {
+  open = null; app.innerHTML = `<main class="card"><img src="/img/logo-192.webp" width="84" height="84" alt=""><h1>CNCI Wellington</h1>${form()}</main>`; document.title = 'Admin – CNCI Wellington';
+  wire($('form'), start); $('input').focus();
+}
+let again = null; function signInAgain() {
+  if (!all) { signIn(); return new Promise(() => { }); }
+  return again ??= new Promise(done => {
+    const d = document.createElement('dialog'); d.className = 'ask-box'; d.innerHTML = `<h2>Sign in again</h2><p>You’ve been signed out. Your text is still here.</p>${form(true)}`;
+    d.addEventListener('cancel', e => e.preventDefault()); document.body.append(d); d.showModal(); $('input', d).focus();
+    wire($('form', d), () => { d.close(); d.remove(); again = null; done(); });
+  });
+}
+
+// ---- the frame: the menu on the left (on a phone, along the top)
+function frame() {
+  app.innerHTML = `<header class="side"><p class="church"><img src="/img/logo-192.webp" width="40" height="40" alt=""><b>CNCI Wellington</b></p>
+<nav aria-label="Admin"><a href="#posts">Posts</a><a href="#events">Events</a><a href="#contact">Contact us</a><a href="#join">Join us</a></nav>
+<p class="foot-links"><a href="${base()}/" target="_blank" rel="noopener">See the website</a><button type="button" class="out">Sign out</button></p></header>
+<main class="work"><div class="tips"></div><div class="view"></div></main>`;
+  $('.out').onclick = async () => { if (!await leaveIt()) return; open = null; try { await ask('logout', { method: 'POST' }); } catch { } location.hash = ''; location.reload(); };
+  $('.tips').innerHTML = (all.ready ? '' : `<p class="tip">Visitors still see “Our new website is on its way.” You can look at the whole website at <a href="/draft" target="_blank" rel="noopener">${location.host}/draft</a>.</p>`) + (all.short ? '<p class="tip">The password is short, so it’s easy to guess. Choose a longer one on Cloudflare.</p>' : '');
+}
+async function start() {
+  try { all = await ask('all'); } catch (e) { app.innerHTML = `<main class="card"><h1>The admin page didn’t open</h1><p>${esc(e.message)}</p><button class="main" type="button">Try again</button></main>`; $('button').onclick = start; return; }
+  frame(); show();
+}
+
+// ---- where we are: #posts, #post/new, #post/<id> …
+let place = ''; async function show() {
+  const to = location.hash.slice(1) || 'posts';
+  if (to === place && open) return;
+  if (!await leaveIt()) { history.replaceState(null, '', '#' + place); return; }
+  open = null; place = to; const [what, id] = to.split('/'); $('.tips').hidden = !!id;
+  $$('.side nav a').forEach(a => a.hash.startsWith('#' + what) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  scrollTo(0, 0);
+  try {
+    if (what === 'posts' || what === 'events') return list(what.slice(0, -1));
+    if ((what === 'post' || what === 'event') && id) { const item = id === 'new' ? { kind: what, title: '', body: [], picture: '', words: '', day: what === 'post' ? today() : '', time: '', until_day: '', until_time: '', place: '', shown: false } : (await ask('item?id=' + encodeURIComponent(id))).item; if (place === to) write(item); return; }
+    if (what === 'contact') return contact(); if (what === 'join') return join();
+    location.hash = 'posts';
+  } catch (e) { failed(e); if (e.status === 404) { all = await ask('all'); location.hash = what + 's'; } }
+}
+addEventListener('hashchange', () => all && show());
+
+function list(kind) {
+  const w = WORDS[kind], t = today(), items = all.items.filter(i => i.kind === kind), later = i => i.shown && kind === 'post' && i.day > t;
+  const line = i => `<li><a href="#${kind}/${i.id}"><b>${esc(i.title)}</b><span>${kind === 'post' ? dated(i.day) : esc(when(i, t) + (i.place ? ', ' + i.place : ''))}</span></a><em class="${i.shown ? later(i) ? 'later' : 'on' : ''}">${i.shown ? later(i) ? 'From ' + dayWords(i.day, t) : 'On the website' : 'Draft'}</em></li>`;
+  const part = (h, l) => l.length ? `${h ? `<h2>${h}</h2>` : ''}<ul class="items">${l.map(line).join('')}</ul>` : '';
+  const gone = i => (i.until_day || i.day) < t;
+  $('.view').innerHTML = `<div class="head"><h1>${w.many}</h1><a class="button main" href="#${kind}/new">${w.add}</a></div>${items.length ? kind === 'post' ? part('', items) : part('', items.filter(i => !gone(i)).reverse()) + part('Past events', items.filter(gone)) || '' : `<p class="empty">${kind === 'post' ? 'There are no posts yet. Write the first one: some news, a thank you, or what the message was about on Sunday.' : 'There are no events yet. Add the first one, such as a special service or a shared meal.'}</p>`}`;
+  document.title = w.many + ' – Admin';
+}
+
+// ---- the text: typed here as on the page, kept as blocks (js/text.js)
+const NARROW = 'P,DIV,SECTION,ARTICLE,BLOCKQUOTE,PRE,TABLE,TBODY,THEAD,TR,TD,TH,ADDRESS,HEADER,FOOTER,MAIN,ASIDE,DL,DT,DD,CENTER,FORM,FIGCAPTION'.split(',');
+function blocksOf(root) {
+  const out = []; let cur = null;
+  const end = () => { if (cur?.length) { let p = []; for (const r of cur) { const bits = r[0].split(/\n\s*\n/); bits.forEach((b, i) => { if (i) { out.push({ p }); p = []; } p.push([b, r[1], r[2]]); }); } out.push({ p }); } cur = null; };
+  const runs = (n, m, a, into) => {
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) { const t = c.data.replace(/[ \t\r\n\f]+/g, ' ').replace(/\u00a0/g, ' ').replace(/\u200b/g, ''); if (t) into.push([t, m, a]); continue; }
+      if (c.nodeType !== 1 || /^(STYLE|SCRIPT|TITLE|META|LINK|BUTTON|INPUT|SVG|TEMPLATE|NOSCRIPT)$/i.test(c.nodeName)) continue;
+      if (c.nodeName === 'BR') { into.push(['\n', m, a]); continue; }
+      const css = (c.getAttribute('data-css') ?? c.getAttribute('style') ?? '').toLowerCase(), M = new Set(m);
+      if (/font-weight:\s*(bold|[6-9]00)/.test(css) || /^(B|STRONG)$/.test(c.nodeName) && !/font-weight:\s*(normal|400)/.test(css)) M.add('b'); if (/^(I|EM)$/.test(c.nodeName) || /font-style:\s*italic/.test(css)) M.add('i');
+      runs(c, ['b', 'i'].filter(x => M.has(x)).join(''), c.nodeName === 'A' ? address(c.getAttribute('href')) || a : a, into);
+    }
+  };
+  // (a list inside a list becomes part of it, in the order in which it is read)
+  const list = (n, into) => {
+    for (const c of n.children) {
+      if (/^(UL|OL)$/.test(c.nodeName)) { list(c, into); continue; }
+      let r = []; const line = () => { if (r.some(x => x[0].trim())) into.push(r); r = []; };
+      for (const x of [...c.childNodes]) if (/^(UL|OL)$/.test(x.nodeName)) { line(); list(x, into); } else runs({ childNodes: [x] }, '', '', r);
+      line();
+    }
+  };
+  const walk = n => {
+    for (const c of [...n.childNodes]) {
+      const k = c.nodeName.toUpperCase();
+      if (c.nodeType === 1 && c.dataset?.picture) { end(); out.push({ img: c.dataset.picture, words: $('input', c)?.value || '', w: +c.dataset.w || 0, h: +c.dataset.h || 0 }); }
+      else if (/^H[1-6]$/.test(k)) { end(); const r = []; runs(c, '', '', r); out.push({ h: r.map(x => [x[0].replace(/\n/g, ' ')]) }); }
+      else if (k === 'UL' || k === 'OL') { end(); const l = []; list(c, l); out.push({ [k.toLowerCase()]: l }); }
+      else if (NARROW.includes(k)) { end(); walk(c); end(); }
+      else if (c.nodeType === 1 && c.querySelector?.('p,div,h1,h2,h3,h4,ul,ol,table,[data-picture]')) walk(c);        // (a <b> or a <span> round everything, as from Google Docs)
+      else { cur ??= []; runs({ childNodes: [c] }, '', '', cur); }
+    }
+  };
+  walk(root); end(); return clean(out);
+}
+const figure = b => `<figure contenteditable="false" data-picture="${b.img}" data-w="${b.w || 0}" data-h="${b.h || 0}"><img src="/pictures/${b.img}" alt=""><span class="figure-tools"><input value="${esc(b.words || '')}" placeholder="Words under the picture, if you like" aria-label="Words under the picture" maxlength="300"><button type="button">Remove</button></span></figure>`;
+const typed = blocks => clean(blocks).map(b => b.img ? figure(b) : toHtml([b])).join('') || '<p><br></p>';
+
+const ICONS = { ul: '<path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4" cy="6" r="1.4"/><circle cx="4" cy="12" r="1.4"/><circle cx="4" cy="18" r="1.4"/>', ol: '<path d="M10 6h11M10 12h11M10 18h11"/><path d="M3.2 4.8 4.8 4v4.4M3 15.6h2.6L3 19.6h2.8" stroke-width="1.5"/>', link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/>', picture: '<rect x="3" y="4.5" width="18" height="15" rx="1.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3.5-3.5 4.5 4.5"/>' };
+const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
+const TOOLS = [['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], ['h', '<b class="h">H</b>', 'Heading'], ['ul', icon('ul'), 'List'], ['ol', icon('ol'), 'Numbered list'], ['link', icon('link'), 'Link'], ['picture', icon('picture'), 'Picture']];
+const writer = hint => `<div class="writer"><div class="tools" role="toolbar" aria-label="The text">${TOOLS.map(([k, i, w]) => `<button type="button" data-do="${k}" title="${w}" aria-label="${w}">${i}</button>`).join('')}</div><div class="text paper" contenteditable="true" role="textbox" aria-multiline="true" aria-label="The text" data-hint="${esc(hint)}"></div></div>`;
+function text(box, blocks) {
+  const paper = $('.paper', box), tools = $('.tools', box); paper.innerHTML = typed(blocks);
+  try { document.execCommand('defaultParagraphSeparator', false, 'p'); document.execCommand('styleWithCSS', false, false); } catch { }
+  let range = null;                                                                    // where the cursor was, for when a dialog has taken it
+  const keep = () => { const s = getSelection(); if (s.rangeCount && paper.contains(s.anchorNode)) range = s.getRangeAt(0).cloneRange(); };
+  const back = () => { paper.focus(); const s = getSelection(); s.removeAllRanges(); if (range && paper.contains(range.startContainer)) s.addRange(range); else { const r = document.createRange(); r.selectNodeContents(paper); r.collapse(false); s.addRange(r); } };
+  const near = sel => { const s = getSelection(); const n = s.anchorNode; const e = n && (n.nodeType === 1 ? n : n.parentElement); return e && paper.contains(e) ? e.closest(sel) : null; };
+  const run = (c, v = null) => document.execCommand(c, false, v);
+  const state = () => {
+    if (!paper.isConnected) return document.removeEventListener('selectionchange', state);
+    keep(); const inside = document.activeElement === paper, on = { bold: inside && document.queryCommandState('bold') && !near('h2'), italic: inside && document.queryCommandState('italic'), h: !!near('h2'), ul: !!near('ul'), ol: !!near('ol'), link: !!near('a') };
+    $$('button', tools).forEach(b => b.setAttribute('aria-pressed', !!on[b.dataset.do]));
+  };
+  // When a list ends, some browsers leave its words without a paragraph: they get one, so that they can become a heading or a list again
+  const neat = () => {
+    const s = getSelection(), at = [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset]; let p = null, last = null;
+    for (const n of [...paper.childNodes]) {
+      if (n.nodeName === 'BR') { if (p) n.remove(); p = null; continue; }
+      if (n.nodeType === 1 && /^(P|H[1-6]|UL|OL|DIV|FIGURE|BLOCKQUOTE|TABLE)$/.test(n.nodeName)) { p = null; continue; }
+      if (!p) { if (n.nodeType === 3 && !n.data.trim()) continue; p = last = document.createElement('p'); n.before(p); } p.append(n);
+    }
+    if (!last) return; if (at[0] && at[0] !== paper && at[2] !== paper && paper.contains(at[0]) && paper.contains(at[2])) s.setBaseAndExtent(...at); else { s.selectAllChildren(last); s.collapseToEnd(); }
+  };
+  const hint = () => {
+    const empty = !paper.textContent.trim() && !$('[data-picture],li,h2', paper);
+    if (empty && !$('p', paper)) { paper.innerHTML = '<p><br></p>'; if (document.activeElement === paper) getSelection().collapse(paper.firstChild, 0); }
+    else if ([...paper.childNodes].some(n => n.nodeType === 3 && n.data.trim())) neat();
+    paper.toggleAttribute('data-empty', empty);
+  };
+  document.addEventListener('selectionchange', state); paper.addEventListener('input', hint); hint();
+
+  const list = k => { if (near('h2')) run('formatBlock', 'p'); run(k === 'ul' ? 'insertUnorderedList' : 'insertOrderedList'); neat(); };
+  const DO = {
+    bold: () => run('bold'), italic: () => run('italic'), ul: () => list('ul'), ol: () => list('ol'),
+    h: () => { if (near('li')) list(near('ol') ? 'ol' : 'ul'); run('formatBlock', near('h2') ? 'p' : 'h2'); },
+    async link() {
+      keep(); const a = near('a'); if (a) { range = document.createRange(); range.selectNodeContents(a); }
+      const q = question(`<h2>Link</h2><label>Where does it go?<input name="to" value="${esc(a ? a.getAttribute('href').replace(/^(mailto|tel):/, '') : '')}" placeholder="www.example.org" autocapitalize="none" spellcheck="false" inputmode="url"></label><p class="small">A website, an e-mail address or a phone number.</p>`, [['ok', a ? 'Change the link' : 'Make the link', 'main'], ...(a ? [['remove', 'Remove the link']] : []), ['', 'Cancel']]), input = question.last.input, mine = range, answer = await q;
+      const nothing = answer !== 'remove' && (answer !== 'ok' || !input.value.trim());
+      if (nothing && document.activeElement === paper && paper.contains(getSelection().anchorNode)) return;
+      range = mine; back(); if (nothing) return; if (answer === 'remove') return run('unlink');             // (closing the question moves the cursor)
+      const v = input.value.trim(), to = /^[\d\s()+-]{6,}$/.test(v) ? 'tel:' + v.replace(/[^\d+]/g, '') : address(v);
+      if (!to) return note('That address isn’t right. It looks like www.example.org.', true);
+      if (getSelection().isCollapsed) run('insertHTML', `<a href="${esc(to)}">${esc(v)}</a>&nbsp;`); else run('createLink', to);
+    },
+    picture() { keep(); const mine = range; pick(async file => { const p = await upload(file); if (p) { range = mine; put(p); } }); }
+  };
+  const put = p => {
+    back(); const here = near('.paper > *') || paper.lastElementChild, box = document.createElement('div'); box.innerHTML = figure({ img: p.id, w: p.w, h: p.h, words: '' }); const f = box.firstChild, after = document.createElement('p'); after.innerHTML = '<br>';
+    let top = here; while (top && top.parentElement !== paper) top = top.parentElement; if (top) top.after(f); else paper.append(f);
+    if (!f.nextElementSibling || f.nextElementSibling.matches('[data-picture]')) f.after(after); if (top && top.matches('p') && !top.textContent.trim() && !$('img', top)) top.remove();
+    const r = document.createRange(); r.selectNodeContents(f.nextElementSibling); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); hint(); f.scrollIntoView({ block: 'nearest' });
+  };
+  tools.addEventListener('mousedown', e => e.preventDefault());                          // (the cursor stays in the text)
+  tools.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.do !== 'link' && b.dataset.do !== 'picture' && !paper.contains(getSelection().anchorNode)) back(); DO[b.dataset.do](); hint(); state(); });
+  paper.addEventListener('click', e => { const b = e.target.closest('[data-picture] button'); if (b) { const f = b.closest('[data-picture]'), n = f.nextElementSibling || f.previousElementSibling; f.remove(); hint(); if (n && !n.matches('[data-picture]')) { const r = document.createRange(); r.selectNodeContents(n); r.collapse(true); range = r; back(); } } else if (e.target.closest('a')) e.preventDefault(); });
+  paper.addEventListener('keydown', e => {
+    if (e.target !== paper) {                                                          // Enter after the words under a picture: on with the text below it
+      if (e.key !== 'Enter' || e.isComposing || !e.target.matches('[data-picture] input')) return; e.preventDefault(); e.stopPropagation();
+      const f = e.target.closest('[data-picture]'); let n = f.nextElementSibling; if (!n || n.matches('[data-picture]')) { n = document.createElement('p'); n.innerHTML = '<br>'; f.after(n); }
+      range = document.createRange(); range.selectNodeContents(n); range.collapse(true); return back();
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); DO.link(); } if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'u') e.preventDefault();
+  });
+  // Whatever is pasted keeps its words, headings, lists, links, bold and italic. Nothing else comes along
+  paper.addEventListener('paste', async e => {
+    if (e.target.closest('input')) return; e.preventDefault(); const c = e.clipboardData, files = [...c.files].filter(f => f.type.startsWith('image/')), html = c.getData('text/html');
+    if (files.length && !html) { keep(); for (const f of files) { const p = await upload(f); if (p) put(p); } return; }
+    let b = html ? blocksOf(new DOMParser().parseFromString(html.replace(/<style[\s\S]*?<\/style\s*>/gi, '').replace(/\sstyle\s*=/gi, ' data-css='), 'text/html').body).filter(x => !x.img) : [];
+    if (!b.length) b = clean(c.getData('text/plain').replace(/\r\n?/g, '\n').split(/\n\s*\n/).map(p => ({ p: [[p]] })));
+    if (!b.length) return; const one = b.length === 1 && b[0].p;
+    run('insertHTML', one ? toHtml(b).replace(/^<p>|<\/p>$/g, '') : toHtml(b).replace(/\n(?=<)/g, '')); hint();
+  });
+  paper.addEventListener('drop', async e => { const files = [...e.dataTransfer.files].filter(f => f.type.startsWith('image/')); if (!files.length) return; e.preventDefault(); for (const f of files) { const p = await upload(f); if (p) put(p); } });
+  paper.addEventListener('dragover', e => { if ([...e.dataTransfer.items].some(i => i.kind === 'file')) e.preventDefault(); });
+  return () => blocksOf(paper);
+}
+
+// ---- pictures: made smaller here, before they are sent
+function pick(done) { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = () => i.files[0] && done(i.files[0]); i.className = 'hide'; document.body.append(i); i.click(); setTimeout(() => i.remove(), 6e5); }
+async function shrink(file) {
+  let im; try { im = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { im = await new Promise((ok, no) => { const i = new Image(), u = URL.createObjectURL(file); i.onload = () => { URL.revokeObjectURL(u); ok(i); }; i.onerror = () => { URL.revokeObjectURL(u); no(new Problem('This picture can’t be opened here. Save it as a JPG first, and try again.')); }; i.src = u; }); }
+  const W = im.naturalWidth || im.width, H = im.naturalHeight || im.height;
+  const draw = async (side, q) => {
+    const k = Math.min(1, side / Math.max(W, H)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(W * k)); c.height = Math.max(1, Math.round(H * k)); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, c.width, c.height);
+    let b = await new Promise(r => c.toBlob(r, 'image/webp', q));
+    if (!b || b.type !== 'image/webp') { x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); b = await new Promise(r => c.toBlob(r, 'image/jpeg', q)); }       // (a browser that can't write WebP)
+    return b && { blob: b, w: c.width, h: c.height };
+  };
+  for (let side = 1600, q = .82; side > 300; side *= .8, q = Math.max(.6, q - .06)) { const p = await draw(side, q); if (p && p.blob.size <= 900000) return { ...p, small: Math.max(p.w, p.h) > 700 ? (await draw(W >= H ? 640 : 640 * H / W, .78))?.blob : null }; }
+  throw new Problem('This picture is too big. Make it smaller first.');
+}
+async function upload(file) {
+  document.body.classList.add('busy'); note('Adding the picture …');
+  try { const p = await shrink(file), r = await ask(`picture?w=${p.w}&h=${p.h}`, { method: 'POST', file: p.blob }); if (p.small) await ask('picture?small=' + r.id, { method: 'POST', file: p.small }).catch(() => { });       // (without the small one, the lists show the big one)
+    $('.note-bar')?.classList.remove('on'); return { id: r.id, w: p.w, h: p.h }; }
+  catch (e) { failed(e); return null; } finally { document.body.classList.remove('busy'); }
+}
+
+// Enter, or "Go" on a phone, leads to the next field. Only a button puts something on the website
+const onwards = f => f.addEventListener('keydown', k => {
+  if (k.key !== 'Enter' || k.isComposing || !k.target.matches('input,textarea[name=title]')) return; k.preventDefault();
+  const l = $$('input,textarea,.paper', f).filter(x => x.offsetParent && !x.closest('[data-picture]')), n = l[l.indexOf(k.target) + 1]; if (n) n.focus(); else k.target.blur();
+});
+
+// ---- a post or an event
+function write(item) {
+  const e = item.kind === 'event', w = WORDS[item.kind]; let now = item, picture = item.picture;
+  $('.view').innerHTML = `<form class="editor" novalidate><div class="head"><a class="up" href="#${item.kind}s">${w.many}</a><h1 class="hide">${item.id ? 'Change this ' + w.one : w.add}</h1></div>
+<div class="columns"><div class="left"><label class="title"><span class="hide">Title</span><textarea name="title" rows="1" maxlength="160" placeholder="${e ? 'What is it called?' : 'Title'}">${esc(item.title)}</textarea></label>${writer(e ? 'What is it about? Who can come? What should people bring?' : 'Write here …')}</div>
+<div class="right">
+<fieldset class="save"><p class="state"></p><p class="buttons"></p><p class="links"></p></fieldset>
+${e ? `<fieldset><legend>When and where</legend><label>Day<input type="date" name="day" value="${item.day}" min="2000-01-01" max="2099-12-31"></label><div class="pair"><label>Starts<input type="time" name="time" value="${item.time}"></label><label>Ends<input type="time" name="until_time" value="${item.until_time}"></label></div><label>Last day, if it takes more than one<input type="date" name="until_day" value="${item.until_day}" min="2000-01-01" max="2099-12-31"></label><p class="small sum" aria-live="polite"></p><label>Where<input name="place" maxlength="200" value="${esc(item.place)}" placeholder="The place, or the address"></label></fieldset>` : `<fieldset><legend>Date</legend><label><span class="hide">Date</span><input type="date" name="day" value="${item.day}" min="2000-01-01" max="2099-12-31"></label><p class="small sum" aria-live="polite"></p></fieldset>`}
+<fieldset class="picture"><legend>Picture</legend><div class="shot"></div><p class="buttons"><button type="button" class="choose">Choose a picture</button><button type="button" class="remove">Remove</button></p><label class="alt">What’s in the picture? For people who can’t see it<input name="words" maxlength="300" value="${esc(item.words)}"></label></fieldset>
+<p class="delete"><button type="button" class="red">Delete this ${w.one}</button></p></div></div></form>`;
+  const f = $('.editor'), blocks = text(f, item.body), t = f.title;
+  const grow = () => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }; t.addEventListener('input', () => { if (/\n/.test(t.value)) t.value = t.value.replace(/\n+/g, ' '); grow(); }); onwards(f); grow(); document.fonts?.ready.then(grow);
+  const days = () => ({ day: f.day.value, ...(e ? { time: f.time.value, until_time: f.until_time.value, until_day: f.until_day.value, place: f.place.value.trim() } : {}) });
+  const data = () => ({ title: f.title.value.trim(), body: blocks(), picture, words: f.words.value.trim(), ...days() });
+  let saved = JSON.stringify(data()); open = { unsaved: () => JSON.stringify(data()) !== saved };
+  const sum = () => { const d = days(); $('.sum', f).textContent = !isDay(d.day) ? '' : e ? when(d, today()) + '.' + ((d.until_day || d.day) < today() ? ' This is in the past.' : '') : d.day > today() ? `It appears on the website on ${dayWords(d.day, today())}.` : ''; };
+  const shot = () => { $('.shot', f).innerHTML = picture ? `<img src="/pictures/${picture}" alt="">` : ''; $('.choose', f).textContent = picture ? 'Choose another' : 'Choose a picture'; $('.remove', f).hidden = $('.alt', f).hidden = !picture; };
+  const look = () => {
+    const live = now.shown && (e || now.day <= today()), site = `${base()}/${now.kind}s/${now.slug}`;
+    $('.state', f).innerHTML = !now.id ? 'Not saved yet' : live ? '<b class="on">On the website</b>' : now.shown ? `<b class="later">Appears on ${esc(dayWords(now.day, today()))}</b>` : '<b>Draft.</b> Visitors can’t see it.';
+    $('.buttons', f).innerHTML = now.shown ? '<button class="main" value="save">Save changes</button><button type="button" class="off">Take it off the website</button>' : '<button class="main" value="publish">Publish</button><button type="button" class="draft">Save as a draft</button>';
+    $('.links', f).innerHTML = now.id ? live ? `<a href="${site}" target="_blank" rel="noopener">See it on the website</a>` : `<a href="/admin/look/${now.id}" target="_blank" rel="noopener">See how it looks</a>` : ''; $('.delete', f).hidden = !now.id;
+    const off = $('.off', f), draft = $('.draft', f); if (off) off.onclick = () => save(false, 'Taken off the website. It’s a draft now.'); if (draft) draft.onclick = () => save(false, 'Draft saved.');
+    document.title = (now.title || w.add) + ' – Admin';
+  };
+  let busy = false; async function save(shown, said, force = false) {
+    if (busy) return; busy = true; $$('.save button', f).forEach(b => b.disabled = true);
+    const d = data(), was = JSON.stringify(d);
+    try {
+      if (!d.title) { t.focus(); throw new Problem('Give it a title first.'); } if (!isDay(d.day)) { f.day.focus(); throw new Problem(e ? 'Fill in the day first.' : 'Fill in the date first.'); }
+      const r = await ask('item', { method: 'POST', data: { ...d, id: now.id || '', kind: now.kind, shown, changed: now.changed, force } }); now = r.item; saved = was;
+      const { body, picture: p, words, first, made, starts, ...short } = now, i = all.items.findIndex(x => x.id === now.id); if (i < 0) all.items.push(short); else all.items[i] = short; all.items.sort((a, b) => (b.day + b.time).localeCompare(a.day + a.time) || b.changed - a.changed);
+      if (place !== `${now.kind}/${now.id}`) { place = `${now.kind}/${now.id}`; history.replaceState(null, '', '#' + place); }
+      const site = `${base()}/${now.kind}s/${now.slug}`, live = now.shown && (e || now.day <= today()); note(said, false, live ? `<a href="${site}" target="_blank" rel="noopener">See it</a>` : '');
+    } catch (x) {
+      if (x.status === 409) { const c = x.more.item, a = await question('<h2>Somebody else changed this</h2><p>It was saved from another phone or computer while you had it open here. Which one should stay?</p>', [['mine', 'Mine', 'main'], ['theirs', 'Theirs'], ['', 'Decide later']]); busy = false; if (a === 'mine') return save(shown, said, true); if (a === 'theirs') { open = null; return write(c); } }
+      else failed(x);
+    }
+    busy = false; if (f.isConnected) look();
+  }
+  f.addEventListener('submit', x => { x.preventDefault(); save(true, now.shown ? 'Saved.' : f.day.value > today() && !e ? 'Saved. It appears on that day.' : 'Published.'); });
+  f.addEventListener('input', sum);
+  $('.choose', f).onclick = () => pick(async file => { const p = await upload(file); if (p) { picture = p.id; shot(); } }); $('.remove', f).onclick = () => { picture = ''; f.words.value = ''; shot(); };
+  $('.delete button', f).onclick = async () => {
+    if (await question(`<h2>Delete “${esc(now.title)}”?</h2><p>It’s gone for good, and you can’t get it back.${now.shown ? ' If you only want to hide it, take it off the website instead.' : ''}</p>`, [['', 'Keep it', 'main'], ['delete', 'Delete it', 'red']]) !== 'delete') return;
+    try { await ask('item?id=' + now.id, { method: 'DELETE' }); all.items = all.items.filter(x => x.id !== now.id); open = null; note('Deleted.'); location.hash = now.kind + 's'; } catch (x) { failed(x); }
+  };
+  sum(); shot(); look(); if (!item.id && matchMedia('(min-width:861px)').matches) t.focus();
+}
+
+// ---- Contact us and Join us
+function pageForm(name, title, inside, data) {
+  let page = all.pages[name];
+  $('.view').innerHTML = `<form class="editor single" novalidate><div class="head"><h1>${title}</h1><span class="right-links"><a href="${base()}/${name}" target="_blank" rel="noopener">See it on the website</a><button class="main">Save changes</button></span></div>${inside}</form>`;
+  const f = $('.editor'), read = data(f, page); let saved = JSON.stringify(read()); open = { unsaved: () => JSON.stringify(read()) !== saved }; document.title = title + ' – Admin';
+  const save = async (force = false) => {
+    const b = $('.head button', f), d = read(), was = JSON.stringify(d); b.disabled = true;
+    try { const r = await ask('page', { method: 'POST', data: { name, data: d, changed: page.changed || 0, force } }); page = all.pages[name] = r.page; saved = was; $('.start', f)?.remove(); note('Saved.', false, `<a href="${base()}/${name}" target="_blank" rel="noopener">See it</a>`); }
+    catch (x) { if (x.status === 409) { const a = await question('<h2>Somebody else changed this page</h2><p>It was saved from another phone or computer while you had it open here. Which one should stay?</p>', [['mine', 'Mine', 'main'], ['theirs', 'Theirs'], ['', 'Decide later']]); if (a === 'mine') { b.disabled = false; return save(true); } if (a === 'theirs') { all = await ask('all'); open = null; return name === 'contact' ? contact() : join(); } } else failed(x); }
+    b.disabled = false;
+  };
+  f.addEventListener('submit', e => { e.preventDefault(); save(); }); onwards(f);
+}
+function contact() {
+  const c = all.pages.contact, field = (n, l, o = '') => `<label>${l}<input name="${n}" value="${esc(c[n] || '')}" ${o}></label>`;
+  pageForm('contact', 'Contact us', `<p class="lead-in">What you leave empty isn’t shown. Everybody can read this page, so use the church’s own number and address, not somebody’s private ones.</p>
+<fieldset><legend>Our pastor</legend><div class="pair">${field('pastor', 'Name', 'maxlength="120" placeholder="Pastor …"')}${field('phone', 'Phone', 'type="tel" maxlength="40"')}</div><div class="pair">${field('email', 'E-mail', 'type="email" maxlength="160" autocapitalize="none"')}${field('facebook', 'Facebook page', 'maxlength="400" placeholder="facebook.com/…" autocapitalize="none"')}</div></fieldset>
+<fieldset><legend>Where we meet on Sunday</legend>${field('address', 'Address', 'maxlength="200" placeholder="Street and number, suburb"')}<label>How to find it: parking, the bus, which door<textarea name="note" rows="3" maxlength="600">${esc(c.note || '')}</textarea></label></fieldset>
+<fieldset class="long"><legend>More, if you like</legend>${writer('For example, when somebody is in the office.')}</fieldset>`, f => { const body = text(f, c.body || []); return () => ({ ...Object.fromEntries(['pastor', 'phone', 'email', 'facebook', 'address', 'note'].map(k => [k, f[k].value.trim()])), body: body() }); });
+}
+function join() {
+  const p = all.pages.join;
+  pageForm('join', 'Join us', `${p.start ? '<p class="lead-in start">This is a first text, to start with. Check that it’s right, and change whatever you like.</p>' : ''}<fieldset class="long"><legend class="hide">The text</legend>${writer('How can somebody join us?')}</fieldset>`, f => { const body = text(f, p.body || []); return () => ({ body: body() }); });
+}
+
+if (app.dataset.signed === 'out') signIn(); else start();

@@ -1,64 +1,84 @@
 # The website of CNCI Wellington
 
-One page: when we meet, where, what to expect on a first visit, and how to get in touch.
-There is no password and no key in this folder, and nothing about members.
+The front page, posts, events, Join us and Contact us. The posts, the events and the two pages are written on the website itself, at
+**`www.cnciwellington.workers.dev/admin`**. Nothing on the website leads there: whoever writes has to know the address.
 
-**For now visitors see only a placeholder:** the logo, the name, and "Our new website is on its way".
-The whole page is at **`/draft`**, for those who have to see it first (`www.cnciwellington.workers.dev/draft`): yellow marks show
-what is missing, and "See it without them" shows how it will look. Anybody who knows that address can open it. When everyone agrees,
-change `"ready": false` to `true` in `details.json`: the whole page takes the placeholder's place, and `/draft` is gone.
+There is no password in this folder, and nothing about members.
 
-## Fill it in
+## The admin page
 
-Everything that the page says about the church is in one file: **`details.json`**.
+It asks for a username and a password.
 
-1. On GitHub, open `details.json`, and press the pencil.
-2. Change the words **between the quotes**. Leave the quotes and the commas where they are.
-3. Press **Commit changes**. Cloudflare puts the new page online in about a minute.
+- **Username:** Admin
+- **Password:** the one that is set on Cloudflare. It is in no file, so nobody can read it here.
 
-If a quote or a comma is missing, Cloudflare says that the build failed, and the page that was online stays online.
+### Set the password, or change it
+
+1. On Cloudflare, open **Workers & Pages**, then **www**.
+2. Open **Settings**. Under **Variables and Secrets**, press **Add**.
+3. Type: **Secret**. Name: **`ADMIN_PASSWORD`**. Value: the password. Three or four words that don't belong together are easy to remember and hard to guess.
+4. Press **Deploy**.
+
+To change it, edit the same secret. Everybody who is signed in is then signed out. (Not under **Build**: variables there are only for putting the website online.)
+
+After eight wrong tries, a connection has to wait a quarter of an hour.
+
+### What can be done there
+
+| | |
+| --- | --- |
+| **Posts** | News: a title, the text, a picture, the date. A post with a later date appears on that day |
+| **Events** | The day and the time, where, the text, a picture. An event moves to "Past events" by itself |
+| **Contact us** | The pastor's name, phone, e-mail and Facebook, and where the Sunday service is. What stays empty isn't shown |
+| **Join us** | The text of that page. It starts with a first text: check that it is right |
+
+**Publish** puts it on the website at once. **Save as a draft** keeps it for later: only whoever is signed in can see it.
+Pictures are made smaller by themselves. Ask the people in a photo first, and the parents of children.
+
+## For now, visitors see only the placeholder
+
+The logo, the name, and "Our new website is on its way". The whole website is at **`/draft`**, for those who have to see it first
+(`www.cnciwellington.workers.dev/draft`). Anybody who knows that address can open it.
+
+When everyone agrees, change `"ready": false` to `"ready": true` in `details.json`. The website then takes the placeholder's place, Google may
+list it, and `/draft` is gone.
+
+## The times of the week
+
+They are in **`details.json`**. On GitHub, open the file, press the pencil, change the words **between the quotes**, and press **Commit changes**.
+It is online in about a minute. If a quote or a comma is missing, Cloudflare says that the build failed, and the website stays as it was.
 
 | In the file | What it is |
 | --- | --- |
-| `ready` | `false`: visitors see the placeholder, and Google is asked not to list the website. `true`: they see the whole page; a part that is still empty is left out |
-| `address`, `address_note` | Where the Sunday service is; then parking, the bus, which door |
-| `phone`, `email`, `facebook` | For visitors. Whatever stays empty is not shown. Everybody can read them, so use the church's own, not somebody's private number |
-| `service` | The day and the time of the service, from which the page works out "The next service is …". `16` and `30` is 4:30 in the afternoon |
-| `meetings` | The week. `sign` holds the three rows of the sign: capitals, up to 14 letters in a row |
-| `first_visit` | The questions of somebody who comes for the first time. Take `, "check": true` away when an answer is right |
-| `about`, `pastor`, `believe` | The church in its own words. `\n` starts a new paragraph |
-| `photos` | See below |
-| `week_places` | The sentence about where the weekday meetings are |
-| `notices` | Something special, such as a Christmas service: `{ "title": "Christmas service", "when": "Friday 25 December, 10 am", "text": "Everyone is welcome." }`. Empty, `[]`, when there is nothing |
-| `members_site` | The address of Church Manager, for a small link at the bottom. It is empty on purpose: the published rosters show names, and this page is for everybody |
-
-### Photos
-
-1. Put the photo in `public/img` (on GitHub: open that folder, **Add file › Upload files**). A .jpg of up to 1 MB is plenty.
-2. In `details.json`: `"photos": [ { "file": "sunday.jpg", "words": "After the service" }, { "file": "group.jpg", "words": "Connect Group" } ],`
-
-Ask the people in a photo first, and the parents of children.
+| `ready` | See above |
+| `service` | The day and the time of the service, for "Sunday 3 January at 4:30 pm" on the front page. `16` and `30` is 4:30 in the afternoon |
+| `meetings` | "Every week" |
+| `week_places` | The sentence below it |
+| `join_us` | The words under "Join us" on the front page |
+| `first_visit` | The questions of somebody who comes for the first time. They are on the front page as long as there are no posts, and in the first text of Join us |
 
 ## Put it online the first time
 
-1. Make a repository in the church's GitHub (for example `www`), and put these files in it.
-2. In the church's Cloudflare: **Workers & Pages › Create application › From Git repository**, and choose the repository.
-3. The name has to be **`www`**, as in `wrangler.jsonc`. Press **Deploy**. The address is then `www.cnciwellington.workers.dev`.
+1. In the church's Cloudflare: **Workers & Pages › Create application › From Git repository**, and choose the repository.
+2. The name has to be **`www`**, as in `wrangler.jsonc`. Press **Deploy**. Cloudflare also makes the database (`cnci-website`).
+3. Set the password, as above.
 
-From then on, every change on GitHub goes online by itself.
+From then on, every change on GitHub goes online by itself. The posts and events are in the database: a change on GitHub doesn't touch them.
+**Deleting the database on Cloudflare deletes them for good.**
 
 ## What is where
 
 | File | What it is |
 | --- | --- |
-| `details.json` | What the page says |
-| `page.js` | How the page is put together |
-| `worker.js` | Gives out the page, with the date of the next service in Wellington's time |
+| `details.json` | The times of the week, and the first texts |
+| `worker.js` | Answers every address |
+| `pages.js` | How the pages are put together |
+| `store.js` | The database: posts, events, the two pages, pictures |
+| `admin.js` | Signing in, and everything that the admin page saves |
+| `public/admin` | The admin page itself |
 | `public/css/site.css` | Colours, typefaces, sizes |
-| `public/js/sign.js` | Changes the letters on the sign |
-| `public/img` | The logo, the harbour, the picture that is shown with a shared link (`share.jpg`), photos |
-| `tools/harbour.py` | Draws the picture of the harbour. Only needed to change it |
+| `public/js` | How a text is kept (`text.js`), days and times (`dates.js`) |
+| `public/img` | The logo, the city (`city.jpg`, `band.jpg`), and the picture that is shown with a shared link (`share.jpg`) |
 
-The typefaces are League Gothic and Atkinson Hyperlegible, both free under the SIL Open Font License (in `public/fonts`).
-The Bible verse is from the World English Bible, which is in the public domain.
-The harbour is a drawing made for this page.
+The picture of the city is a still from the church's own announcement video.
+The typefaces are Marcellus and Alegreya Sans, both free under the SIL Open Font License (in `public/fonts`).

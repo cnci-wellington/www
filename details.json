@@ -3,36 +3,22 @@
 
   "service": { "day": "Sunday", "hour": 16, "minute": 30 },
 
-  "address": "",
-  "address_note": "",
-  "phone": "",
-  "email": "",
-  "facebook": "",
-  "members_site": "",
-
   "meetings": [
-    { "day": "Sunday", "time": "4:30 pm", "name": "Sunday service", "who": "Everyone is welcome", "sign": ["SUNDAY SERVICE", "4:30 PM", "ALL WELCOME"] },
-    { "day": "Thursday", "time": "7:30 pm", "name": "Prayer meeting", "who": "Ask us where this week", "sign": ["COME AND PRAY", "THURSDAY", "7:30 PM"] },
-    { "day": "Friday", "time": "7:30 pm", "name": "Connect Group", "who": "For singles and young professionals", "sign": ["GATHER TO GROW", "GROW TO GO", "FRIDAY 7:30 PM"] },
-    { "day": "Friday", "time": "7:30 pm", "name": "East Bible study", "who": "Ask us where this week", "sign": ["EAST", "BIBLE STUDY", "FRIDAY 7:30 PM"] },
-    { "day": "Saturday", "time": "7:30 pm", "name": "West Bible study", "who": "Ask us where this week", "sign": ["WEST", "BIBLE STUDY", "SAT 7:30 PM"] }
+    { "day": "Sunday", "time": "4:30 pm", "name": "Sunday service", "who": "" },
+    { "day": "Thursday", "time": "7:30 pm", "name": "Prayer meeting", "who": "" },
+    { "day": "Friday", "time": "7:30 pm", "name": "Connect Group", "who": "Singles and young professionals" },
+    { "day": "Friday", "time": "7:30 pm", "name": "East Bible study", "who": "" },
+    { "day": "Saturday", "time": "7:30 pm", "name": "West Bible study", "who": "" }
   ],
+  "week_places": "The prayer meeting and the Bible studies don’t always meet in the same place. Ask us, and we’ll tell you where it is this week.",
 
-  "notices": [],
+  "join_us": "You don’t need to know anyone, and you don’t need to know the songs. Come on Sunday, and we’ll show you where to sit.",
 
   "first_visit": [
-    { "q": "What time should I come?", "a": "We start at 4:30 in the afternoon. Come ten minutes early, and someone will show you where to sit.", "check": true },
-    { "q": "What happens?", "a": "We sing together, we pray, and we listen to a message from the Bible. The words of the songs are on the screen, so you can join in or just listen.", "check": true },
-    { "q": "What should I wear?", "a": "Whatever you normally wear.", "check": true },
-    { "q": "Can I bring my children?", "a": "Yes, please do.", "check": true },
-    { "q": "Will I be asked for money?", "a": "No. Some of us give as part of our worship, but as a guest you don’t need to.", "check": true }
-  ],
-
-  "about": "",
-  "pastor": "",
-  "photos": [],
-
-  "believe": "",
-
-  "week_places": "The prayer meeting and the Bible studies don’t always meet in the same place. Ask us, and we’ll tell you where it is this week."
+    { "q": "What time should I come?", "a": "We start at 4:30 in the afternoon. Come ten minutes early, and someone will show you where to sit." },
+    { "q": "What happens?", "a": "We sing together, we pray, and we listen to a message from the Bible. The words of the songs are on the screen, so you can join in or just listen." },
+    { "q": "What should I wear?", "a": "Whatever you normally wear." },
+    { "q": "Can I bring my children?", "a": "Yes, please do." },
+    { "q": "Will I be asked for money?", "a": "No. Some of us give as part of our worship, but as a guest you don’t need to." }
+  ]
 }

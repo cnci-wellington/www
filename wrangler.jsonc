@@ -13,7 +13,7 @@
   },
   // Everything that is written at /admin, the pictures, and the prayer requests. Cloudflare makes this database by itself the first time
   "d1_databases": [{ "binding": "DB", "database_name": "cnci-website" }],
-  // Every night: prayer requests that are four weeks old are deleted (13:40 in London is the middle of the night in Wellington)
+  // Every night: prayer requests that are four weeks old, and events that were over a month ago, are deleted (13:40 in London is the middle of the night in Wellington)
   "triggers": { "crons": ["40 13 * * *"] },
   // Keep what was added in the dashboard when the website is built again
   "keep_vars": true,

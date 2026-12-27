@@ -28,7 +28,7 @@ After eight wrong tries, a connection has to wait a quarter of an hour.
 | | |
 | --- | --- |
 | **Posts** | News: a title, the text, a picture, the date. A post with a later date appears on that day |
-| **Events** | The day and the time, where, the text, a picture. An event moves to "Past events" by itself |
+| **Events** | The day and the time, where, the text, a picture. An event moves to "Past events" by itself, and is deleted one month after it is over |
 | **Prayer requests** | What people have sent with the form on the website: read it, mark it as prayed for, delete it, or save the list as an Excel file |
 | **Contact us** | The contact person's name, phone and e-mail, the Facebook page, and where the Sunday service is. What stays empty isn't shown |
 | **Join us** | The text of that page. It starts with a first text: check that it is right |
@@ -44,13 +44,12 @@ Pictures are made smaller by themselves. Ask the people in a photo first, and th
 - The website sends no e-mail when a new one arrives. The menu of the admin page shows how many are new.
 - To stop taking them, open **Setup** and take the tick away at "Show this page on the website".
 
-## For now, visitors see only the placeholder
+## Everybody can see the website
 
-The logo, the name, and "Our new website is on its way". The whole website is at **`/draft`**, for those who have to see it first
-(`www.cnciwellington.workers.dev/draft`). Anybody who knows that address can open it.
+That is what `"ready": true` in `details.json` means. Google may list it, too.
 
-When everyone agrees, change `"ready": false` to `"ready": true` in `details.json`. The website then takes the placeholder's place, Google may
-list it, and `/draft` is gone.
+To take it away from visitors for a while, change it to `"ready": false`. Then they see only the logo, the name, and "Our new website is on its way",
+and the whole website is at **`/draft`** (`www.cnciwellington.workers.dev/draft`), for those who know that address. Nothing that was written gets lost.
 
 ## The file details.json
 
@@ -58,7 +57,7 @@ It has only two things in it:
 
 | In the file | What it is |
 | --- | --- |
-| `ready` | See above |
+| `ready` | Whether everybody can see the website: see above |
 | `setup` | The texts that **Setup** starts with. As soon as somebody has saved something there, the website uses what is saved, and no longer these |
 
 To change `ready` on GitHub, open the file, press the pencil, change the word, and press **Commit changes**. It is online in about a minute.
@@ -81,7 +80,7 @@ From then on, every change on GitHub goes online by itself. What was written at 
 | `worker.js` | Answers every address |
 | `pages.js` | How the pages are put together |
 | `store.js` | The database: posts, events, Contact us, Join us, the setup, pictures, prayer requests |
-| `wrangler.jsonc` | The name, the database, and the hour of the night when old prayer requests are deleted |
+| `wrangler.jsonc` | The name, the database, and the hour of the night when old prayer requests and events are deleted |
 | `admin.js` | Signing in, and everything that the admin page saves |
 | `prayer.js` | What is sent with the form for prayer requests |
 | `public/admin` | The admin page itself, and how the Excel file is made (`xlsx.js`) |

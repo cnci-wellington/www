@@ -1,6 +1,7 @@
 /* The database of the website (Cloudflare D1, linked as DB in wrangler.jsonc): posts, events, Contact us, Join us, the setup, prayer requests, pictures.
    The tables are made by themselves when the admin page is opened, or a prayer request is sent, for the first time. */
 import { clean, plain } from './public/js/text.js';
+import { here } from './public/js/dates.js';
 
 const TABLES = [
   // day, time, until_day and until_time are Wellington's; starts and ends are made from them, to put events in order. intro: the first words, for the lists
@@ -96,7 +97,6 @@ export async function tidy(db) {
 
 // ---- prayer requests: they come from the website, and only whoever is signed in can read them. After four weeks they are deleted
 export const FOUR_WEEKS = 28 * 864e5;
-export const expire = db => db.batch([db.prepare('DELETE FROM prayers WHERE at <= ?').bind(Date.now() - FOUR_WEEKS), db.prepare('DELETE FROM tries WHERE at < ?').bind(Date.now() - 864e5)]);
 export const prayersToday = async db => (await db.prepare('SELECT COUNT(*) AS n FROM prayers WHERE at > ?').bind(Date.now() - 864e5).first()).n;
 // (pressing "Send" twice doesn't make two)
 export const addPrayer = (db, x) => db.prepare('INSERT INTO prayers (id, name, words, email, phone, address, at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM prayers WHERE name = ? AND words = ? AND at > ?)').bind(newId(), x.name, x.words, x.email, x.phone, x.address, Date.now(), x.name, x.words, Date.now() - 36e5).run();
@@ -104,6 +104,14 @@ export const prayers = async db => (await all(db.prepare('SELECT * FROM prayers 
 export const newPrayers = async db => (await db.prepare('SELECT COUNT(*) AS n FROM prayers WHERE done = 0 AND at > ?').bind(Date.now() - FOUR_WEEKS).first()).n;
 export const prayedFor = (db, id, done) => db.prepare('UPDATE prayers SET done = ? WHERE id = ?').bind(done ? 1 : 0, id).run();
 export const removePrayer = (db, id) => db.prepare('DELETE FROM prayers WHERE id = ?').bind(id).run();
+
+// ---- what goes by itself, every night: prayer requests after four weeks, events one month after they are over, and then the pictures that nothing shows any more
+export async function expire(db) {
+  await db.batch([
+    db.prepare('DELETE FROM prayers WHERE at <= ?').bind(Date.now() - FOUR_WEEKS), db.prepare('DELETE FROM tries WHERE at < ?').bind(Date.now() - 864e5),
+    db.prepare("DELETE FROM items WHERE kind = 'event' AND date(substr(ends, 1, 10), '+1 month') <= ?").bind(here().day)
+  ]);
+}
 
 // ---- signing in: eight tries from one connection, then it has to wait a quarter of an hour. The right password makes them forgotten
 const triesSince = (db, who) => db.prepare('SELECT COUNT(*) AS n FROM tries WHERE who = ? AND at > ?').bind(who, Date.now() - 9e5);

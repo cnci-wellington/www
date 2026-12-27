@@ -3,7 +3,7 @@
 import * as store from './store.js';
 import * as pages from './pages.js';
 import { clean, address, PICTURE } from './public/js/text.js';
-import { here, isDay, isTime, DAYS, ownLines } from './public/js/dates.js';
+import { here, isDay, isTime, DAYS, ownLines, leaves } from './public/js/dates.js';
 
 const USERNAME = /^\s*admin\s*$/i, COOKIE = '__Secure-admin', STAY = 7 * 864e5, enc = new TextEncoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -80,6 +80,7 @@ export async function admin(request, env, ctx, details) {
     const fresh = until - Date.now() < STAY - 864e5 ? { 'Set-Cookie': await newCookie(password) } : {};      // whoever keeps using it stays signed in
 
     if (what === 'all' && request.method === 'GET') {
+      await store.expire(db).catch(e => console.error('What is too old:', e?.message));
       const p = await store.pages(db);
       p.setup = pages.setup(details, p.setup); if (!p.join.body) p.join = { body: pages.firstJoin(p.setup), start: true };
       return json({ ready: details.ready, short: password.length < 10, items: await store.list(db), pages: p, prayers: await store.newPrayers(db) }, 200, fresh);
@@ -101,7 +102,7 @@ export async function admin(request, env, ctx, details) {
       if (o.name !== 'setup') return json({ page }, 200, fresh);
       const now = pages.setup(details, page); return json({ page: now, ...(p.join.body ? {} : { join: { body: pages.firstJoin(now), start: true } }) }, 200, fresh);
     }
-    if (what === 'prayers' && request.method === 'GET') { ctx.waitUntil(store.expire(db).catch(e => console.error('Four weeks:', e?.message))); return json({ prayers: await store.prayers(db) }, 200, fresh); }
+    if (what === 'prayers' && request.method === 'GET') { ctx.waitUntil(store.expire(db).catch(e => console.error('What is too old:', e?.message))); return json({ prayers: await store.prayers(db) }, 200, fresh); }
     if (what === 'prayer' && request.method === 'POST') { const o = await body(1000); await store.prayedFor(db, String(o.id ?? ''), o.done === true); return json({ prayers: await store.newPrayers(db) }, 200, fresh); }
     if (what === 'prayer' && request.method === 'DELETE') { await store.removePrayer(db, url.searchParams.get('id') || ''); return json({ prayers: await store.newPrayers(db) }, 200, fresh); }
     if (what === 'picture' && request.method === 'POST') {
@@ -145,6 +146,7 @@ function check(o) {
     x.until_day = isDay(o.until_day ?? '') && o.until_day !== x.day ? o.until_day : '';
     if (x.until_day && x.until_day < x.day) throw new Wrong(400, 'The last day is before the first day.');
     if (!x.until_day && x.time && x.until_time && x.until_time <= x.time) throw new Wrong(400, 'It ends before it starts. Check the two times.');
+    if (leaves(x) <= here().day) throw new Wrong(400, 'This was over more than a month ago, and an event is deleted one month after it’s over. Check the day.');
   }
   return x;
 }

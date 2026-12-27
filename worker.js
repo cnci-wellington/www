@@ -11,8 +11,8 @@ import { here } from './public/js/dates.js';
 const { q } = store, PAGES = /^\/(posts|events|prayer|contact|join)(\/|$)/;
 
 export default {
-  // Every night: prayer requests that are four weeks old are deleted (the hour is in wrangler.jsonc)
-  async scheduled(event, env) { const db = await store.open(env); if (db) await store.expire(db); },
+  // Every night: what is too old goes (the hour is in wrangler.jsonc)
+  async scheduled(event, env) { const db = await store.open(env); if (db) { await store.expire(db); await store.tidy(db); } },
 
   async fetch(request, env, ctx) {
     const url = new URL(request.url);

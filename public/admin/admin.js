@@ -1,6 +1,6 @@
 /* The admin page: posts, events, Contact us, Join us. The server checks everything again (admin.js in the main folder). */
 import { toHtml, clean, esc, address, times } from '/js/text.js';
-import { here, dated, when, dayWords, isDay, DAYS, isTime, ownLines, clock } from '/js/dates.js';
+import { here, dated, when, dayWords, isDay, DAYS, isTime, ownLines, clock, leaves } from '/js/dates.js';
 
 const app = document.getElementById('app'), $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 let all = null;                    // what the server gave: the list of posts and events, the two pages
@@ -99,7 +99,7 @@ function list(kind) {
   const line = i => `<li><a href="#${kind}/${i.id}"><b>${esc(i.title)}</b><span>${kind === 'post' ? dated(i.day) : esc(when(i, t) + (i.place ? ', ' + i.place : ''))}</span></a><em class="${i.shown ? later(i) ? 'later' : 'on' : ''}">${i.shown ? later(i) ? 'From ' + dayWords(i.day, t) : 'On the website' : 'Draft'}</em></li>`;
   const part = (h, l) => l.length ? `${h ? `<h2>${h}</h2>` : ''}<ul class="items">${l.map(line).join('')}</ul>` : '';
   const gone = i => (i.until_day || i.day) < t;
-  $('.view').innerHTML = `<div class="head"><h1>${w.many}</h1><a class="button main" href="#${kind}/new">${w.add}</a></div>${items.length ? kind === 'post' ? part('', items) : part('', items.filter(i => !gone(i)).reverse()) + part('Past events', items.filter(gone)) || '' : `<p class="empty">${kind === 'post' ? 'There are no posts yet. Write the first one: some news, a thank you, or what the message was about on Sunday.' : 'There are no events yet. Add the first one, such as a special service or a shared meal.'}</p>`}`;
+  $('.view').innerHTML = `<div class="head"><h1>${w.many}</h1><a class="button main" href="#${kind}/new">${w.add}</a></div>${items.length ? kind === 'post' ? part('', items) : part('', items.filter(i => !gone(i)).reverse()) + part('Past events', items.filter(gone)).replace('</h2>', '</h2><p class="small past">An event is deleted by itself one month after it’s over.</p>') || '' : `<p class="empty">${kind === 'post' ? 'There are no posts yet. Write the first one: some news, a thank you, or what the message was about on Sunday.' : 'There are no events yet. Add the first one, such as a special service or a shared meal.'}</p>`}`;
   document.title = w.many + ' – Admin';
 }
 
@@ -295,7 +295,7 @@ ${e ? `<fieldset><legend>When and where</legend><label>Day<input type="date" nam
   const days = () => ({ day: f.day.value, ...(e ? { time: f.time.value, until_time: f.until_time.value, until_day: f.until_day.value, place: f.place.value.trim() } : {}) });
   const data = () => ({ title: f.title.value.trim(), body: blocks(), picture, words: f.words.value.trim(), ...days() });
   let saved = JSON.stringify(data()); open = { unsaved: () => JSON.stringify(data()) !== saved };
-  const sum = () => { const d = days(); $('.sum', f).textContent = !isDay(d.day) ? '' : e ? when(d, today()) + '.' + ((d.until_day || d.day) < today() ? ' This is in the past.' : '') : d.day > today() ? `It appears on the website on ${dayWords(d.day, today())}.` : ''; };
+  const sum = () => { const d = days(); $('.sum', f).textContent = !isDay(d.day) ? '' : e ? when(d, today()) + '.' + ((d.until_day || d.day) < today() ? ` This is in the past. It’s deleted by itself on ${dayWords(leaves(d), today())}.` : '') : d.day > today() ? `It appears on the website on ${dayWords(d.day, today())}.` : ''; };
   const shot = () => { $('.shot', f).innerHTML = picture ? `<img src="/pictures/${picture}" alt="">` : ''; $('.choose', f).textContent = picture ? 'Choose another' : 'Choose a picture'; $('.remove', f).hidden = $('.alt', f).hidden = !picture; };
   const look = () => {
     const live = now.shown && (e || now.day <= today()), site = `${base()}/${now.kind}s/${now.slug}`;

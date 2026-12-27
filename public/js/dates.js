@@ -11,6 +11,9 @@ export const isDay = d => /^\d{4}-\d\d-\d\d$/.test(d) && +d.slice(0, 4) >= 1900 
 export const isTime = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
 export const parts = d => ({ year: +d.slice(0, 4), month: MONTHS[+d.slice(5, 7) - 1], date: +d.slice(8), weekday: DAYS[new Date(d + 'T00:00:00Z').getUTCDay()] });
 
+// The day on which an event is deleted: one month after its last day (the database works it out in the same way, in store.js)
+export const leaves = e => new Date(Date.UTC(...(e.until_day || e.day).split('-').map(Number))).toISOString().slice(0, 10);
+
 // 3 January 2027 (for a post)
 export const dated = d => { const p = parts(d); return `${p.date} ${p.month} ${p.year}`; };
 // Sunday 3 January, with the year only when it isn't this year or the next few months

@@ -82,18 +82,18 @@ function week(x) {
   return `<section class="week"><h2>Every week</h2><dl>${rows.map(r => `<div><dt>${T(r[0].day)}${r[0].time ? `<span>${clock(r[0].time)}</span>` : ''}</dt><dd>${r.map(m => `<p>${T(m.name)}${m.who ? `<span>${T(m.who)}</span>` : ''}</p>`).join('')}</dd></div>`).join('')}</dl>${x.places ? `<p class="where">${T(times(x.places))}</p>` : ''}</section>`;
 }
 
-// How to reach the church: what has been filled in at /admin. Before that, it says that it will follow
+// How to reach the church: what has been filled in at /admin (the contact person is kept as "pastor"). Before that, it says that it will follow
 const link = (href, words) => `<a href="${T(href)}">${T(words)}</a>`;
 const map = a => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(/wellington|hutt|porirua/i.test(a) ? a : a + ', Wellington');
 function rows(c, day) {
   const r = [
-    c.pastor && ['Our pastor', T(c.pastor)],
+    c.pastor && ['Contact person', T(c.pastor)],
     c.phone && ['Phone', link('tel:' + c.phone.replace(/[^\d+]/g, ''), c.phone)],
     c.email && ['E-mail', link('mailto:' + c.email, c.email)],
     c.facebook && ['Facebook', link(c.facebook, c.facebook.replace(/^https?:\/\/(www\.|m\.)?/, '').replace(/\/$/, ''))],
     c.address && [`On ${T(day)}s`, `${T(c.address)} <a class="map" href="${T(map(c.address))}">Map</a>`]
   ].filter(Boolean);
-  return r.length ? r : [['Our pastor', 'Name to follow'], ['Phone', 'To follow'], ['E-mail', 'To follow']];
+  return r.length ? r : [['Contact person', 'Name to follow'], ['Phone', 'To follow'], ['E-mail', 'To follow']];
 }
 const list = s => `<dl class="reach">${rows(s.pages.contact, set(s).service.day).map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
 
@@ -156,7 +156,7 @@ export function contact(s) {
   const c = s.pages.contact, any = ['pastor', 'phone', 'email', 'facebook'].some(k => c[k]), t = set(s).service;
   return page(s, {
     title: 'Contact us', description: `How to reach ${LONG}, Wellington.`, top: band(s, 'Contact us'),
-    main: `<div class="in read contact">${any ? '' : `<p class="big">Our pastor’s contact details will follow soon. Until then, come and talk to us on ${T(t.day)} at ${clock(t.time)}.</p>`}${any || c.address ? list(s) : ''}${c.note ? `<p class="note">${T(c.note).replace(/\n/g, '<br>')}</p>` : ''}${c.body?.length ? `<div class="text">${toHtml(c.body)}</div>` : ''}</div>`
+    main: `<div class="in read contact">${any ? '' : `<p class="big">Our contact details will follow soon. Until then, come and talk to us on ${T(t.day)} at ${clock(t.time)}.</p>`}${any || c.address ? list(s) : ''}${c.note ? `<p class="note">${T(c.note).replace(/\n/g, '<br>')}</p>` : ''}${c.body?.length ? `<div class="text">${toHtml(c.body)}</div>` : ''}</div>`
   });
 }
 // The form for a prayer request. sent: it has arrived. wrong: what isn't right yet, with everything that was typed

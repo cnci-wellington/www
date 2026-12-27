@@ -189,6 +189,8 @@ nav{margin:0;width:100%;gap:0 clamp(9px,4.1vw,26px);font-size:clamp(15.5px,4.55v
 .others>div{grid-template-columns:minmax(0,1fr);gap:20px}
 }
 @media(max-width:560px){.hero .sky img{object-position:55% 0}}
+/* On a phone an e-mail address needs the whole width */
+@media(max-width:480px){.reach div{grid-template-columns:minmax(0,1fr);gap:0}.reach dt{font-size:17px}}
 @media(max-width:359px){nav{font-size:15px;gap:0 8px;letter-spacing:-.01em}}
 @media(min-width:1700px){.hero{min-height:clamp(860px,50vw,1120px)}}
 @media print{nav,.btn,footer,.others,.skip{display:none}.hero,.band{height:auto;min-height:0;background:none}.sky{display:none}.hero::before,.hero::after,.band::before{display:none}.next,.meet{color:#000;background:none}}

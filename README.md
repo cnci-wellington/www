@@ -30,7 +30,7 @@ After eight wrong tries, a connection has to wait a quarter of an hour.
 | **Posts** | News: a title, the text, a picture, the date. A post with a later date appears on that day |
 | **Events** | The day and the time, where, the text, a picture. An event moves to "Past events" by itself |
 | **Prayer requests** | What people have sent with the form on the website: read it, mark it as prayed for, delete it, or save the list as an Excel file |
-| **Contact us** | The pastor's name, phone, e-mail and Facebook, and where the Sunday service is. What stays empty isn't shown |
+| **Contact us** | The contact person's name, phone and e-mail, the Facebook page, and where the Sunday service is. What stays empty isn't shown |
 | **Join us** | The text of that page. It starts with a first text: check that it is right |
 | **Setup** | The rest of the front page: the title and the two lines on the big picture, "Every week" with the time of the service, the words under "Join us", the questions of "Your first Sunday", and the words on the page for prayer requests |
 

@@ -1,6 +1,6 @@
 /* The website of CNCI Wellington.
-   Posts, events, Contact us and Join us are in a database (store.js) and are written at /admin (admin.js), which nothing on the website leads to.
-   The times of the week are in details.json. How the pages are put together is in pages.js. Pictures, typefaces and styles are in the folder public. */
+   Posts, events, Contact us, Join us and the setup are in a database (store.js) and are written at /admin (admin.js), which nothing on the website leads to.
+   The texts that the setup starts with are in details.json. How the pages are put together is in pages.js. Pictures, typefaces and styles are in the folder public. */
 import details from './details.json';
 import * as store from './store.js';
 import * as pages from './pages.js';
@@ -28,7 +28,7 @@ export default {
     } else if (!details.ready) return path === '/' ? answer(pages.placeholder(url.origin)) : PAGES.test(path) ? go('/') : env.ASSETS.fetch(request);
 
     const now = new Date(), clock = here(now), today = clock.day, at = today + 'T' + clock.time;
-    const site = { origin: url.origin, base, path, details, now, today, pages: { contact: {}, join: {} } };
+    const site = { origin: url.origin, base, path, details, now, today, pages: { contact: {}, join: {}, setup: {} } };
     // If the database can't be reached, or is still empty, the website shows everything else
     const read = async (...asked) => {
       if (env.DB) try { return await store.read(env.DB, asked); } catch (e) { if (!/no such table/i.test(e?.message)) console.error('The database:', e?.message); }
@@ -44,7 +44,7 @@ export default {
       const page = Math.max(1, Math.min(9999, parseInt(url.searchParams.get('page'), 10) || 1)), [posts] = await read(q.posts(today, 11, (page - 1) * 10));
       return page > 1 && !posts.length ? go(base + '/posts') : answer(pages.posts(site, posts.slice(0, 10), page, posts.length > 10));
     }
-    if (path === '/events') { const [coming, past] = await read(q.coming(at, 100), q.past(at, 12)); return answer(pages.events(site, coming, past)); }
+    if (path === '/events') { let coming, past; [site.pages, coming, past] = await read(q.pages(), q.coming(at, 100), q.past(at, 12)); return answer(pages.events(site, coming, past)); }
     if (path === '/contact' || path === '/join') { [site.pages] = await read(q.pages()); return answer(pages[path.slice(1)](site)); }
     if ((m = path.match(/^\/(post|event)s\/([a-z0-9-]{1,90})$/))) {
       const [item, posts] = await read(q.one(m[1], m[2]), q.posts(today, m[1] === 'post' ? 4 : 0));

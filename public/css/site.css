@@ -38,7 +38,7 @@ nav a:hover{text-decoration:underline;text-decoration-thickness:2px}
 nav a[aria-current]{box-shadow:0 -3px 0 var(--red) inset}
 
 /* The front page */
-.hero{position:relative;height:clamp(640px,57vw,900px);background:#7fb4d8;display:flex;flex-direction:column}
+.hero{position:relative;min-height:clamp(640px,57vw,900px);background:#7fb4d8;display:flex;flex-direction:column}
 .hero::before,.band::before{content:'';position:absolute;left:0;right:0;top:0;height:44%;background:linear-gradient(rgba(233,245,253,.68),rgba(233,245,253,.42) 45%,rgba(233,245,253,0))}
 .hero::after{content:'';position:absolute;left:0;right:0;bottom:0;height:38%;background:linear-gradient(rgba(6,26,24,0),rgba(6,26,24,.84))}
 .hero>*,.band>*{position:relative;z-index:1}
@@ -47,7 +47,8 @@ nav a[aria-current]{box-shadow:0 -3px 0 var(--red) inset}
 .band .sky img{object-position:50% 100%}
 .hero h1{font-size:clamp(44px,5.85vw,86px);text-align:center;margin:clamp(14px,1.6vw,26px) auto 0;letter-spacing:-.01em}
 .next{margin-top:auto;padding-bottom:clamp(24px,3vw,44px);display:flex;gap:16px 40px;align-items:center;flex-wrap:wrap;color:#fff}
-.next p{text-shadow:0 1px 10px rgba(4,26,30,.7)}
+.next.only{justify-content:center}
+.next p{text-shadow:0 1px 10px rgba(4,26,30,.7);overflow-wrap:break-word;min-width:0}
 .next p{font-size:clamp(20px,1.75vw,25px);line-height:1.35;flex:1 1 420px}
 .next b{display:block;font-family:var(--title);font-weight:400;font-size:clamp(27px,2.7vw,40px);line-height:1.15;margin-bottom:.08em}
 .two{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:72px clamp(40px,6vw,96px);padding-top:clamp(52px,6vw,88px);padding-bottom:clamp(52px,6vw,88px);align-items:start}
@@ -163,9 +164,9 @@ h2>a,h3>a{text-decoration:none}
 body{font-size:18px}
 .top{flex-wrap:wrap;padding-top:16px;gap:6px 20px}.who img{width:52px;height:52px}
 nav{margin:0;width:100%;gap:clamp(14px,5.6vw,30px);font-size:18px}
-.hero{height:clamp(650px,190vw,760px);}.hero .sky img{object-position:60% 0}.hero::after{height:56%}
+.hero{min-height:clamp(650px,190vw,760px)}.hero .sky img{object-position:60% 0}.hero::after{height:56%}
 .hero h1{text-align:left;font-size:clamp(38px,11.8vw,60px);margin-top:10px}
-.next p{flex-basis:100%}
+.next p{flex-basis:100%}.next.only{justify-content:flex-start}
 .two,.events-page{grid-template-columns:minmax(0,1fr);gap:56px}
 .post,.one .post{grid-template-columns:112px minmax(0,1fr);gap:16px}.post h3,.ev h3,.ask dt{font-size:23px}
 .one .post{margin-top:28px;padding-top:28px}.one .post h2{font-size:25px}
@@ -180,5 +181,5 @@ nav{margin:0;width:100%;gap:clamp(14px,5.6vw,30px);font-size:18px}
 }
 @media(max-width:560px){.hero .sky img{object-position:55% 0}}
 @media(max-width:359px){nav{font-size:16px;gap:12px}}
-@media(min-width:1700px){.hero{height:clamp(860px,50vw,1120px)}}
+@media(min-width:1700px){.hero{min-height:clamp(860px,50vw,1120px)}}
 @media print{nav,.btn,footer,.others,.skip{display:none}.hero,.band{height:auto;min-height:0;background:none}.sky{display:none}.hero::before,.hero::after,.band::before{display:none}.next,.meet{color:#000;background:none}}

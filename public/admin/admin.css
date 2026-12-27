@@ -1,6 +1,6 @@
 /* The admin page. Typefaces, colours and the look of the text itself come from /css/site.css */
 .admin{background:#eef3f4;font-size:18px;line-height:1.45}
-.admin button,.admin input,.admin textarea{font:inherit;color:inherit}
+.admin button,.admin input,.admin textarea,.admin select{font:inherit;color:inherit}
 .admin button,.button{display:inline-block;background:#fff;color:var(--sea);border:1px solid #8fb0b6;border-radius:4px;padding:10px 18px;font-weight:700;font-size:18px;line-height:1.25;cursor:pointer;text-decoration:none;text-align:center}
 .admin button:hover,.button:hover{border-color:var(--sea);background:#f4fafb}
 .admin button.main,.button.main{background:var(--sea);border-color:var(--sea);color:#fff}
@@ -8,9 +8,9 @@
 .admin button.red{color:var(--red);border-color:#d9a19d}.admin button.red:hover{background:#fdf3f2;border-color:var(--red)}
 .admin button:disabled{opacity:.55;cursor:default}
 .admin label{display:block;font-weight:700;font-size:17px}
-.admin input,.admin textarea{display:block;width:100%;margin-top:6px;padding:10px 12px;border:1px solid #8fa9ae;border-radius:4px;background:#fff;font-weight:400;font-size:18px;line-height:1.35;min-height:46px}
+.admin input,.admin textarea,.admin select{display:block;width:100%;margin-top:6px;padding:10px 12px;border:1px solid #8fa9ae;border-radius:4px;background:#fff;font-weight:400;font-size:18px;line-height:1.35;min-height:46px}
 .admin textarea{resize:vertical}
-.admin input:focus,.admin textarea:focus{outline:3px solid rgba(13,107,122,.28);outline-offset:0;border-color:var(--sea)}
+.admin input:focus,.admin textarea:focus,.admin select:focus{outline:3px solid rgba(13,107,122,.28);outline-offset:0;border-color:var(--sea)}
 .admin ::placeholder{color:#6b838a;opacity:1}
 .small{font-size:16px;color:var(--quiet);margin-top:8px;min-height:1.4em}
 .busy{cursor:progress}
@@ -63,13 +63,13 @@
 .admin .tools button:hover{background:#e2edef}.admin .tools button[aria-pressed=true]{background:#cfe3e6;border-color:#9dc0c5}
 .tools svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.tools circle{fill:currentColor;stroke:none}.tools rect+circle{fill:none;stroke:currentColor}
 .tools i{font-family:Georgia,serif;font-size:21px}.tools .h{font-family:var(--title);font-weight:400;font-size:24px}
-.paper{margin:0;padding:22px 24px 30px;min-height:340px;outline:0;position:relative;font-size:20px}
+.paper{margin:0;padding:22px 24px 30px;min-height:340px;outline:0;position:relative;font-size:20px;overflow-wrap:anywhere}
 .single .paper{min-height:220px}
 .paper[data-empty]::before{content:attr(data-hint);position:absolute;color:#6b838a;pointer-events:none;padding-right:24px}
 .paper figure{position:relative;border:1px solid #c7d7da;border-radius:3px;padding:8px;background:#f6fafb;user-select:none}
 .paper figure img{max-height:420px;width:auto;margin:0 auto}
 .figure-tools{display:flex;gap:8px;margin-top:8px}.admin .figure-tools input{margin:0;font-size:17px;flex:1;min-width:0}.admin .figure-tools button{font-size:16px;padding:8px 12px}
-.admin fieldset{border:0;margin:0;background:#fff;padding:20px 20px 22px;border-radius:5px;box-shadow:0 1px 2px rgba(10,63,75,.16)}
+.admin fieldset{border:0;margin:0;min-width:0;background:#fff;padding:20px 20px 22px;border-radius:5px;box-shadow:0 1px 2px rgba(10,63,75,.16)}
 .right fieldset+fieldset{margin-top:18px}
 .admin legend{float:left;width:100%;font-family:var(--title);font-size:22px;line-height:1.15;padding:0;margin-bottom:12px}.admin legend+*{clear:both}.admin legend.hide{float:none;width:1px;margin:0}
 .admin fieldset label+label,.admin fieldset .pair+label,.admin fieldset label+.pair,.admin fieldset .sum+label,.admin fieldset .pair+.pair{margin-top:16px}
@@ -83,6 +83,19 @@
 .single .long{padding:22px}
 .lead-in{max-width:720px;margin-bottom:20px}.lead-in.start{background:#fff7df;border:1px solid #ecd48f;padding:11px 16px;border-radius:4px;font-size:17px}
 .sum{font-weight:700;color:var(--ink)}.sum:empty{display:none}
+.admin .tick{display:flex;align-items:center;gap:12px;font-size:19px;padding:12px 0 6px;cursor:pointer}.admin .tick input{width:24px;height:24px;min-height:0;margin:0;padding:0;accent-color:var(--sea);flex:none;cursor:pointer}
+.single fieldset.setup,form:has(.setup) .head{max-width:920px}
+.setup .small{margin:0 0 16px}.setup label+.small{margin:12px 0 0}.setup .tick+.small{margin:0 0 0 36px}.if-shown{margin-top:18px}.if-shown label+.small{margin:8px 0 18px}
+.admin fieldset label+.tick{margin-top:12px}
+/* The rows: the words above the fields stand only over the first one */
+.meeting{display:grid;grid-template-columns:138px 134px minmax(0,1fr) minmax(0,1.2fr) 44px;gap:10px;align-items:end;margin-bottom:10px}
+.question{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px 10px;align-items:end;padding-bottom:20px}.question .wide{grid-column:1/-1}.question input{font-weight:700}
+.admin fieldset .meeting label,.admin fieldset .question label{margin:0}.admin .meeting input,.admin .meeting select{margin-top:4px;height:46px}.admin .question input,.admin .question textarea{margin-top:0}
+.rows label>span,.hide-word>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.admin .x{width:44px;height:46px;padding:0;display:grid;place-items:center;border-color:transparent;background:none;color:var(--quiet)}.admin .x:hover{color:var(--red);background:#fdf3f2;border-color:transparent}.x svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+.add{margin-top:4px}.admin fieldset .add+label{margin-top:22px}.last{margin-top:24px}
+.sample{margin-top:22px;padding:26px 24px 24px;border-radius:4px;background:linear-gradient(#1d4038,#0a211f);color:#fff;font-size:20px;line-height:1.35;overflow-wrap:break-word}
+.sample b{display:block;font-family:var(--title);font-weight:400;font-size:clamp(27px,3vw,34px);line-height:1.15;margin-bottom:.08em}
 
 .ask-box{border:0;border-radius:6px;padding:28px 30px 30px;width:min(470px,calc(100vw - 32px));color:var(--ink);box-shadow:0 24px 60px -18px rgba(5,30,36,.6)}
 .ask-box::backdrop{background:rgba(7,38,45,.55)}
@@ -106,3 +119,5 @@
 .note-bar{width:calc(100vw - 32px);justify-content:space-between}
 .single .head{position:static}
 }
+@media(max-width:860px){.meeting{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px;gap:8px;padding-bottom:18px;margin-bottom:16px;border-bottom:1px solid #dbe6e8}.meeting .wide{grid-column:1/-1}.meeting .x{grid-area:1/3}.meetings .meeting:last-child{border-bottom:0;margin-bottom:0}.last .main{width:100%}}
+@media(max-width:480px){.side nav{font-size:clamp(15.5px,4.6vw,18px)}.side nav a{padding-left:0;padding-right:0}}

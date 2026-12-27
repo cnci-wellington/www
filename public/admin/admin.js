@@ -1,6 +1,6 @@
 /* The admin page: posts, events, Contact us, Join us. The server checks everything again (admin.js in the main folder). */
-import { toHtml, clean, esc, address } from '/js/text.js';
-import { here, dated, when, dayWords, isDay } from '/js/dates.js';
+import { toHtml, clean, esc, address, times } from '/js/text.js';
+import { here, dated, when, dayWords, isDay, DAYS, isTime, ownLines } from '/js/dates.js';
 
 const app = document.getElementById('app'), $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 let all = null;                    // what the server gave: the list of posts and events, the two pages
@@ -64,7 +64,7 @@ let again = null; function signInAgain() {
 // ---- the frame: the menu on the left (on a phone, along the top)
 function frame() {
   app.innerHTML = `<header class="side"><p class="church"><img src="/img/logo-192.webp" width="40" height="40" alt=""><b>CNCI Wellington</b></p>
-<nav aria-label="Admin"><a href="#posts">Posts</a><a href="#events">Events</a><a href="#contact">Contact us</a><a href="#join">Join us</a></nav>
+<nav aria-label="Admin"><a href="#posts">Posts</a><a href="#events">Events</a><a href="#contact">Contact us</a><a href="#join">Join us</a><a href="#setup">Setup</a></nav>
 <p class="foot-links"><a href="${base()}/" target="_blank" rel="noopener">See the website</a><button type="button" class="out">Sign out</button></p></header>
 <main class="work"><div class="tips"></div><div class="view"></div></main>`;
   $('.out').onclick = async () => { if (!await leaveIt()) return; open = null; try { await ask('logout', { method: 'POST' }); } catch { } location.hash = ''; location.reload(); };
@@ -86,7 +86,7 @@ let place = ''; async function show() {
   try {
     if (what === 'posts' || what === 'events') return list(what.slice(0, -1));
     if ((what === 'post' || what === 'event') && id) { const item = id === 'new' ? { kind: what, title: '', body: [], picture: '', words: '', day: what === 'post' ? today() : '', time: '', until_day: '', until_time: '', place: '', shown: false } : (await ask('item?id=' + encodeURIComponent(id))).item; if (place === to) write(item); return; }
-    if (what === 'contact') return contact(); if (what === 'join') return join();
+    if (Object.hasOwn(FORMS, what)) return FORMS[what]();
     location.hash = 'posts';
   } catch (e) { failed(e); if (e.status === 404) { all = await ask('all'); location.hash = what + 's'; } }
 }
@@ -300,16 +300,17 @@ ${e ? `<fieldset><legend>When and where</legend><label>Day<input type="date" nam
   sum(); shot(); look(); if (!item.id && matchMedia('(min-width:861px)').matches) t.focus();
 }
 
-// ---- Contact us and Join us
+// ---- Contact us, Join us and the setup
+const FORMS = { contact, join, setup };
 function pageForm(name, title, inside, data) {
-  let page = all.pages[name];
-  $('.view').innerHTML = `<form class="editor single" novalidate><div class="head"><h1>${title}</h1><span class="right-links"><a href="${base()}/${name}" target="_blank" rel="noopener">See it on the website</a><button class="main">Save changes</button></span></div>${inside}</form>`;
+  let page = all.pages[name]; const there = name === 'setup' ? base() || '/' : `${base()}/${name}`;
+  $('.view').innerHTML = `<form class="editor single" novalidate><div class="head"><h1>${title}</h1><span class="right-links"><a href="${there}" target="_blank" rel="noopener">See it on the website</a><button class="main">Save changes</button></span></div>${inside}${name === 'join' ? '' : '<p class="last"><button class="main">Save changes</button></p>'}</form>`;
   const f = $('.editor'), read = data(f, page); let saved = JSON.stringify(read()); open = { unsaved: () => JSON.stringify(read()) !== saved }; document.title = title + ' – Admin';
   const save = async (force = false) => {
-    const b = $('.head button', f), d = read(), was = JSON.stringify(d); b.disabled = true;
-    try { const r = await ask('page', { method: 'POST', data: { name, data: d, changed: page.changed || 0, force } }); page = all.pages[name] = r.page; saved = was; $('.start', f)?.remove(); note('Saved.', false, `<a href="${base()}/${name}" target="_blank" rel="noopener">See it</a>`); }
-    catch (x) { if (x.status === 409) { const a = await question('<h2>Somebody else changed this page</h2><p>It was saved from another phone or computer while you had it open here. Which one should stay?</p>', [['mine', 'Mine', 'main'], ['theirs', 'Theirs'], ['', 'Decide later']]); if (a === 'mine') { b.disabled = false; return save(true); } if (a === 'theirs') { all = await ask('all'); open = null; return name === 'contact' ? contact() : join(); } } else failed(x); }
-    b.disabled = false;
+    const b = $$('button.main', f), busy = on => b.forEach(x => x.disabled = on), d = read(), was = JSON.stringify(d); busy(true);
+    try { const r = await ask('page', { method: 'POST', data: { name, data: d, changed: page.changed || 0, force } }); page = all.pages[name] = r.page; if (r.join) all.pages.join = r.join; saved = was; $('.start', f)?.remove(); note('Saved.', false, `<a href="${there}" target="_blank" rel="noopener">See it</a>`); }
+    catch (x) { if (x.status === 409) { const a = await question('<h2>Somebody else changed this page</h2><p>It was saved from another phone or computer while you had it open here. Which one should stay?</p>', [['mine', 'Mine', 'main'], ['theirs', 'Theirs'], ['', 'Decide later']]); if (a === 'mine') { busy(false); return save(true); } if (a === 'theirs') { all = await ask('all'); open = null; return FORMS[name](); } } else failed(x); }
+    busy(false);
   };
   f.addEventListener('submit', e => { e.preventDefault(); save(); }); onwards(f);
 }
@@ -323,6 +324,38 @@ function contact() {
 function join() {
   const p = all.pages.join;
   pageForm('join', 'Join us', `${p.start ? '<p class="lead-in start">This is a first text, to start with. Check that it’s right, and change whatever you like.</p>' : ''}<fieldset class="long"><legend class="hide">The text</legend>${writer('How can somebody join us?')}</fieldset>`, f => { const body = text(f, p.body || []); return () => ({ body: body() }); });
+}
+// Everything on the front page that isn't a post, an event or Contact us
+function setup() {
+  const s = all.pages.setup, address = all.pages.contact.address, v = x => esc(x ?? '');
+  const X = what => `<button type="button" class="x" aria-label="Remove ${what}" title="Remove"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
+  const meeting = (m, own) => `<div class="meeting"><label><span>Day</span><select data-is="day">${DAYS.map(d => `<option${d === m.day ? ' selected' : ''}>${d}</option>`).join('')}</select></label><label><span>Time</span><input data-is="time" type="time" value="${v(m.time)}"></label><label class="wide"><span>What</span><input data-is="name" maxlength="80" value="${v(m.name)}" placeholder="What it is"></label><label class="wide"><span>For whom</span><input data-is="who" maxlength="120" value="${v(m.who)}" placeholder="For whom, if you like"></label>${own ? '' : X('this meeting')}</div>`;
+  const question = q => `<div class="question"><label><span>Question</span><input maxlength="160" value="${v(q.q)}" placeholder="The question"></label>${X('this question')}<label class="wide"><span>Answer</span><textarea rows="2" maxlength="1000" placeholder="The answer">${v(q.a)}</textarea></label></div>`;
+  pageForm('setup', 'Setup', `<p class="lead-in">Everything on the front page that isn’t a post, an event or Contact us.</p>
+<fieldset class="setup"><legend>The big picture</legend><label>Title<input name="title" maxlength="40" value="${v(s.title)}"></label>
+<label class="tick"><input type="checkbox" name="show"${s.show ? ' checked' : ''}>Show two lines at the bottom left</label><p class="small">The day of the next service, or your own words.</p>
+<div class="if-shown"><label>First line<input name="line" maxlength="60" value="${v(s.line)}" aria-describedby="by-itself"></label><p class="small" id="by-itself"></p>
+<label>Second line<input name="under" maxlength="160" value="${v(s.under ?? ownLines(s.service, address).under)}"></label><div class="sample" role="img" aria-label="How it looks"><b></b><span></span></div></div></fieldset>
+<fieldset class="setup"><legend>Every week</legend><p class="small">The service is always there. The website puts the meetings in order, from Sunday to Saturday.</p>
+<div class="service">${meeting(s.service, true)}</div><div class="meetings rows">${s.meetings.map(m => meeting(m)).join('')}</div><button type="button" class="add">Add a meeting</button>
+<label>The sentence under them<textarea name="places" rows="3" maxlength="400">${v(s.places)}</textarea></label></fieldset>
+<fieldset class="setup"><legend>Join us, on the front page</legend><label class="hide-word"><span>The words under “Join us”</span><textarea name="join" rows="3" maxlength="600">${v(s.join)}</textarea></label>
+<p class="small">The button “How to join us” opens the page Join us. That page has <a href="#join">its own text</a>.</p></fieldset>
+<fieldset class="setup"><legend>Your first Sunday</legend><p class="small">These questions are on the front page as long as there are no posts. The page Join us starts with them, too, until you change its text there.</p>
+<div class="questions rows">${s.first.map(question).join('')}</div><button type="button" class="add">Add a question</button></fieldset>`, f => {
+    const is = (r, k) => $(`[data-is=${k}]`, r).value.trim(), row = r => Object.fromEntries(['day', 'time', 'name', 'who'].map(k => [k, is(r, k)]));
+    const look = () => {
+      const service = row($('.service', f)), line = f.line.value.trim(), own = isTime(service.time) ? ownLines(service, address).line : ''; $('.if-shown', f).hidden = !f.show.checked; f.line.placeholder = own;
+      $('#by-itself', f).textContent = line ? 'These are your own words, so the website doesn’t change them. Remember to change them after that day.' : 'As long as this is empty, the website writes the day of the next service here, and changes it every week by itself.';
+      $('.sample b', f).textContent = times(line) || own; $('.sample span', f).textContent = times(f.under.value.trim());
+    };
+    f.addEventListener('input', look); look();
+    f.addEventListener('click', e => {
+      const x = e.target.closest('.x'), add = e.target.closest('.add'); if (x) { const r = x.parentNode, n = r.nextElementSibling || r.previousElementSibling || r.parentNode.nextElementSibling; r.remove(); (n.matches('button') ? n : $('input,select', n)).focus(); }
+      if (add) { const l = add.previousElementSibling; l.insertAdjacentHTML('beforeend', l.matches('.meetings') ? meeting({ day: 'Sunday' }) : question({})); $('select,input', l.lastElementChild).focus(); }
+    });
+    return () => ({ title: f.title.value.trim(), show: f.show.checked, line: f.line.value.trim(), under: f.under.value.trim(), service: row($('.service', f)), meetings: $$('.meetings .meeting', f).map(row), places: f.places.value.trim(), join: f.join.value.trim(), first: $$('.question', f).map(q => ({ q: $('input', q).value.trim(), a: $('textarea', q).value.trim() })) });
+  });
 }
 
 if (app.dataset.signed === 'out') signIn(); else start();

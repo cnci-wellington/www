@@ -1,6 +1,6 @@
 /* How the pages are put together. Everything that comes from the database or from details.json goes through T() or toHtml(), so it can only ever be text. */
-import { esc as T, toHtml, plain, short, sizes } from './public/js/text.js';
-import { here, parts, dated, clock, hours, when } from './public/js/dates.js';
+import { esc as T, toHtml, plain, short, sizes, times } from './public/js/text.js';
+import { DAYS, parts, dated, clock, hours, when, ownLines } from './public/js/dates.js';
 
 const NAME = 'CNCI Wellington', LONG = 'Christ New Creation International';
 const NAV = [['/posts', 'Posts'], ['/events', 'Events'], ['/join', 'Join us'], ['/contact', 'Contact us']];
@@ -12,16 +12,9 @@ export const headers = listed => ({
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', ...(listed ? {} : { 'X-Robots-Tag': 'noindex' })
 });
 
-// The day and time of the next service, in Wellington, whatever the server's own clock says
-export function nextService(s, now) {
-  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const h = here(now), p = parts(h.day), minutes = +h.time.slice(0, 2) * 60 + +h.time.slice(3);
-  let ahead = (DAYS.indexOf(s.day) - DAYS.indexOf(p.weekday) + 7) % 7;
-  if (!ahead && minutes > s.hour * 60 + s.minute + 20) ahead = 7;        // (twenty minutes in, it is still "today")
-  const day = new Date(Date.parse(h.day + 'T00:00:00Z') + ahead * 864e5).toISOString().slice(0, 10), q = parts(day), date = `${q.date} ${q.month}`;
-  const time = clock(String(s.hour).padStart(2, '0') + ':' + String(s.minute).padStart(2, '0'));
-  return { day, time, words: ahead === 0 ? `Today at\u00a0${time}` : ahead === 1 ? `Tomorrow, ${s.day} ${date}, at\u00a0${time}` : `${s.day} ${date} at\u00a0${time}` };
-}
+// Everything on the front page that isn't a post or an event. It starts with the texts in details.json; at /admin, under Setup, it can all be changed
+export const setup = (details, saved = {}) => ({ ...details.setup, show: false, line: '', ...saved });
+const set = s => s.set ??= setup(s.details, s.pages.setup);
 
 const HEAD = (title, description, origin, more = '') => `<!DOCTYPE html>
 <html lang="en-NZ">
@@ -54,7 +47,7 @@ export const placeholder = origin => `${HEAD(NAME, `${LONG}, Wellington. Our new
 const brand = s => `<a class="who" href="${s.base}/"><img src="/img/logo-192.webp" width="62" height="62" alt=""><b>${NAME}<span>${LONG}</span></b></a>`;
 const nav = s => `<nav aria-label="The pages">${NAV.map(([p, w]) => `<a href="${s.base + p}"${s.path === p ? ' aria-current="page"' : s.path.startsWith(p + '/') ? ' aria-current="true"' : ''}>${w}</a>`).join('')}</nav>`;
 function page(s, { title, description, picture, type = 'website', top, main, more = '' }) {
-  return `${HEAD(title ? `${title} – ${NAME}` : `${NAME}: church on Sunday at ${nextService(s.details.service, s.now).time}`, description, s.origin,
+  return `${HEAD(title ? `${title} – ${NAME}` : `${NAME}: church on ${set(s).service.day} at ${clock(set(s).service.time)}`, description, s.origin,
     `<meta property="og:type" content="${type}"><meta property="og:url" content="${T(s.origin + s.base + (s.path === '/' ? '/' : s.path))}"><meta property="og:image" content="${T(s.origin + (picture ? '/pictures/' + picture : '/img/share.jpg'))}"><meta name="twitter:card" content="summary_large_image">\n${more}`)}
 <body>
 <a class="skip" href="#main">Go to the text</a>
@@ -82,50 +75,57 @@ const row = (s, p, h = 'h3') => `<article class="post${p.picture ? '' : ' plain'
 const tile = (d, extra = '') => { const p = parts(d); return `<p class="num" aria-hidden="true">${p.date}<span>${p.month}${extra}</span></p>`; };
 const event = (s, e, h = 'h3', long = false) => `<article class="ev${long && e.picture ? ' wide' : ''}">${tile(e.day)}<div><${h}><a href="${address(s, e)}">${T(e.title)}</a></${h}><p>${T(e.until_day ? when(e, s.today) : parts(e.day).weekday + (e.time ? ', ' + hours(e) : ''))}</p>${e.place ? `<p class="when">${T(e.place)}</p>` : ''}${long ? first(e, 170) : ''}</div>${long && e.picture ? link2(s, e, small(e), 'side') : ''}</article>`;
 
-// The week, with the meetings that are at the same time together
-function week(d) {
-  const rows = [];
-  for (const m of d.meetings) { const l = rows[rows.length - 1]; if (l && l.day === m.day && l.time === m.time) l.what.push(m); else rows.push({ day: m.day, time: m.time, what: [m] }); }
-  return `<section class="week"><h2>Every week</h2><dl>${rows.map(r => `<div><dt>${T(r.day)}<span>${T(r.time)}</span></dt><dd>${r.what.map(m => `<p>${T(m.name)}${m.who ? `<span>${T(m.who)}</span>` : ''}</p>`).join('')}</dd></div>`).join('')}</dl>${d.week_places ? `<p class="where">${T(d.week_places)}</p>` : ''}</section>`;
+// The week, from Sunday to Saturday. The meetings that are at the same time stand together
+function week(x) {
+  const at = m => DAYS.indexOf(m.day) + (m.time || '24:00'), rows = [];
+  for (const m of [x.service, ...x.meetings].map((m, n) => ({ m, n })).sort((a, b) => at(a.m).localeCompare(at(b.m)) || a.n - b.n).map(x => x.m)) { const l = rows[rows.length - 1]; if (l && at(l[0]) === at(m)) l.push(m); else rows.push([m]); }
+  return `<section class="week"><h2>Every week</h2><dl>${rows.map(r => `<div><dt>${T(r[0].day)}${r[0].time ? `<span>${clock(r[0].time)}</span>` : ''}</dt><dd>${r.map(m => `<p>${T(m.name)}${m.who ? `<span>${T(m.who)}</span>` : ''}</p>`).join('')}</dd></div>`).join('')}</dl>${x.places ? `<p class="where">${T(times(x.places))}</p>` : ''}</section>`;
 }
 
 // How to reach the church: what has been filled in at /admin. Before that, it says that it will follow
 const link = (href, words) => `<a href="${T(href)}">${T(words)}</a>`;
 const map = a => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(/wellington|hutt|porirua/i.test(a) ? a : a + ', Wellington');
-function rows(c) {
+function rows(c, day) {
   const r = [
     c.pastor && ['Our pastor', T(c.pastor)],
     c.phone && ['Phone', link('tel:' + c.phone.replace(/[^\d+]/g, ''), c.phone)],
     c.email && ['E-mail', link('mailto:' + c.email, c.email)],
     c.facebook && ['Facebook', link(c.facebook, c.facebook.replace(/^https?:\/\/(www\.|m\.)?/, '').replace(/\/$/, ''))],
-    c.address && ['On Sundays', `${T(c.address)} <a class="map" href="${T(map(c.address))}">Map</a>`]
+    c.address && [`On ${T(day)}s`, `${T(c.address)} <a class="map" href="${T(map(c.address))}">Map</a>`]
   ].filter(Boolean);
   return r.length ? r : [['Our pastor', 'Name to follow'], ['Phone', 'To follow'], ['E-mail', 'To follow']];
 }
-const list = c => `<dl class="reach">${rows(c).map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
+const list = s => `<dl class="reach">${rows(s.pages.contact, set(s).service.day).map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
 
 // Join us starts with the questions of somebody who comes for the first time. At /admin it can be changed, or taken away
-export const firstJoin = d => [{ p: [[d.join_us]] }, { h: [['Your first Sunday']] }, ...d.first_visit.map(x => ({ p: [[x.q, 'b'], ['\n' + x.a]] }))];
+export const firstJoin = x => [...(x.join ? [{ p: [[x.join]] }] : []), ...(x.first.length ? [{ h: [['Your first Sunday']] }, ...x.first.map(x => ({ p: [[x.q, 'b'], ['\n' + x.a]] }))] : [])];
+
+// The two lines on the big picture are hidden until somebody switches them on. What isn't written there, the website writes by itself: the day of the next service
+function onPicture(s) {
+  const x = set(s), own = ownLines(x.service, s.pages.contact.address, s.now); if (!x.show) return '';
+  return `<p><b>${T(times(x.line || own.line))}</b>${T(times(x.under ?? own.under))}</p>`;
+}
+const broken = t => T(times(t)).replace(/\n/g, '<br>');
 
 // ---- the pages
 export function home(s, posts, events) {
-  const d = s.details, next = nextService(d.service, s.now), c = s.pages.contact, all = (p, w) => `<a href="${s.base + p}">${w}</a>`;
+  const x = set(s), c = s.pages.contact, words = onPicture(s), all = (p, w) => `<a href="${s.base + p}">${w}</a>`;
   const church = c.address ? `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'Church', name: `${LONG}, Wellington`, alternateName: NAME, url: s.origin + '/', address: c.address, ...(c.phone ? { telephone: c.phone } : {}), ...(c.email ? { email: c.email } : {}) }).replace(/</g, '\\u003c')}</script>\n` : '';
   const P = posts.length ? `<section class="posts"><h2>Latest posts${all('/posts', 'All posts')}</h2>${lead(s, posts[0])}${posts.slice(1).map(p => row(s, p)).join('')}</section>` : '';
   const E = events.length ? `<section class="events"><h2>Coming up${all('/events', 'All events')}</h2>${events.map(e => event(s, e)).join('')}</section>` : '';
-  const Q = `<section class="ask"><h2>Your first Sunday</h2><dl>${d.first_visit.map(x => `<div><dt>${T(x.q)}</dt><dd>${T(x.a)}</dd></div>`).join('')}</dl></section>`;
+  const Q = x.first.length ? `<section class="ask"><h2>Your first Sunday</h2><dl>${x.first.map(x => `<div><dt>${T(x.q)}</dt><dd>${broken(x.a)}</dd></div>`).join('')}</dl></section>` : '', left = P || Q || E;
   // Posts on the left; the events and the week on the right. As long as there are no posts, the first Sunday has their place
   return page(s, {
-    description: `${LONG}, Wellington. Sunday service every Sunday at ${next.time}. Everyone is welcome.`, more: church,
+    description: `${LONG}, Wellington. ${x.service.name} every ${x.service.day} at ${clock(x.service.time)}. Everyone is welcome.`, more: church,
     top: `<header class="hero">${CITY}
 <div class="in top">${brand(s)}${nav(s)}</div>
-<h1 class="in">Welcome to CNCI Wellington</h1>
-<div class="in next"><p><b>${T(next.words)}</b> Our next service${c.address ? `, at ${T(c.address)}` : ''}. Everyone is welcome.</p><a class="btn" href="${s.base}/join">Come and join us</a></div>
+<h1 class="in">${T(x.title)}</h1>
+<div class="in next${words ? '' : ' only'}">${words}<a class="btn" href="${s.base}/join">Come and join us</a></div>
 </header>`,
-    main: `<div class="in two">${P || Q}<div class="more">${E}${week(d)}</div></div>
+    main: `<div class="in ${left ? 'two' : 'one'}">${left}<div class="more">${left === E ? '' : E}${week(x)}</div></div>
 <div class="meet"><div class="in">
-<section><h2>Join us</h2><p>${T(d.join_us)}</p><a class="btn" href="${s.base}/join">How to join us</a></section>
-<section><h2>Contact us</h2>${list(c)}</section>
+<section><h2>Join us</h2>${x.join ? `<p>${broken(x.join)}</p>` : ''}<a class="btn" href="${s.base}/join">How to join us</a></section>
+<section><h2>Contact us</h2>${list(s)}</section>
 </div></div>`
   });
 }
@@ -137,7 +137,7 @@ ${n > 1 || older ? `<p class="pages">${n > 1 ? `<a href="${s.base}/posts${n > 2 
 export const events = (s, coming, past) => page(s, {
   title: 'Events', description: `What’s coming up at ${LONG}, Wellington.`, top: band(s, 'Events'),
   main: `<div class="in two events-page"><section><h2 class="hide">Coming up</h2>${coming.length ? coming.map(e => event(s, e, 'h3', true)).join('') : '<p class="none">Nothing special is planned right now. We meet every week, and you’re welcome.</p>'}
-${past.length ? `<section class="past"><h2>Past events</h2><ul>${past.map(e => `<li><a href="${address(s, e)}">${T(e.title)}</a> <span>${dated(e.day)}</span></li>`).join('')}</ul></section>` : ''}</section><div class="more">${week(s.details)}</div></div>`
+${past.length ? `<section class="past"><h2>Past events</h2><ul>${past.map(e => `<li><a href="${address(s, e)}">${T(e.title)}</a> <span>${dated(e.day)}</span></li>`).join('')}</ul></section>` : ''}</section><div class="more">${week(set(s))}</div></div>`
 });
 export const post = (s, p, others) => page(s, {
   title: p.title, description: plain(p.body, 190) || p.title, picture: p.picture, type: 'article', top: band(s),
@@ -153,15 +153,15 @@ function eventPage(s, e) {
 }
 export { eventPage as event };
 export function contact(s) {
-  const c = s.pages.contact, any = ['pastor', 'phone', 'email', 'facebook'].some(k => c[k]), t = nextService(s.details.service, s.now);
+  const c = s.pages.contact, any = ['pastor', 'phone', 'email', 'facebook'].some(k => c[k]), t = set(s).service;
   return page(s, {
     title: 'Contact us', description: `How to reach ${LONG}, Wellington.`, top: band(s, 'Contact us'),
-    main: `<div class="in read contact">${any ? '' : `<p class="big">Our pastor’s contact details will follow soon. Until then, come and talk to us on Sunday at ${t.time}.</p>`}${any || c.address ? list(c) : ''}${c.note ? `<p class="note">${T(c.note).replace(/\n/g, '<br>')}</p>` : ''}${c.body?.length ? `<div class="text">${toHtml(c.body)}</div>` : ''}</div>`
+    main: `<div class="in read contact">${any ? '' : `<p class="big">Our pastor’s contact details will follow soon. Until then, come and talk to us on ${T(t.day)} at ${clock(t.time)}.</p>`}${any || c.address ? list(s) : ''}${c.note ? `<p class="note">${T(c.note).replace(/\n/g, '<br>')}</p>` : ''}${c.body?.length ? `<div class="text">${toHtml(c.body)}</div>` : ''}</div>`
   });
 }
 export const join = s => page(s, {
-  title: 'Join us', description: s.details.join_us, top: band(s, 'Join us'),
-  main: `<div class="in read"><div class="text">${toHtml(s.pages.join.body || firstJoin(s.details)) || '<p>How to join us will follow soon.</p>'}</div></div>`
+  title: 'Join us', description: set(s).join || `How to join ${LONG}, Wellington.`, top: band(s, 'Join us'),
+  main: `<div class="in read"><div class="text">${toHtml(s.pages.join.body || firstJoin(set(s))) || '<p>How to join us will follow soon.</p>'}</div></div>`
 });
 export const missing = s => page(s, {
   title: 'This page isn’t here', description: 'This page isn’t here.', top: band(s, 'This page isn’t here'),

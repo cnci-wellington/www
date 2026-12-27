@@ -41,7 +41,7 @@ export function clean(blocks) {
 }
 
 // "7:30" never stands at the end of one line with "pm" on the next
-const times = t => t.replace(/(\d) ([ap]m)\b/gi, '$1\u00a0$2');
+export const times = t => t.replace(/(\d) ([ap]m)\b/gi, '$1\u00a0$2');
 // An address that is typed in the text becomes a link by itself
 const linked = t => t.split(/((?:https?:\/\/|www\.)[^\s<>"]*[^\s<>".,;:!?)\]'’”])/i).map((s, i) => { const a = i % 2 ? address(s) : ''; return a ? `<a href="${esc(a)}">${esc(s)}</a>` : esc(s); }).join('');
 const inline = list => list.map(([t, m = '', a = '']) => {

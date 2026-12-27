@@ -3,7 +3,7 @@
 import * as store from './store.js';
 import * as pages from './pages.js';
 import { clean, address, PICTURE } from './public/js/text.js';
-import { here, isDay, isTime } from './public/js/dates.js';
+import { here, isDay, isTime, DAYS, ownLines } from './public/js/dates.js';
 
 const USERNAME = /^\s*admin\s*$/i, COOKIE = '__Secure-admin', STAY = 7 * 864e5, enc = new TextEncoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -56,7 +56,7 @@ export async function admin(request, env, ctx, details) {
   if (!api) {
     const item = until ? await store.byId(db, path.slice(12)) : null;
     if (!item) return new Response(null, { status: 302, headers: { Location: '/admin', ...COMMON } });
-    const s = { origin: url.origin, base: details.ready ? '' : '/draft', path: '/' + item.kind + 's/' + item.slug, details, now: new Date(), today: here().day, pages: { contact: {}, join: {} } };
+    const s = { origin: url.origin, base: details.ready ? '' : '/draft', path: '/' + item.kind + 's/' + item.slug, details, now: new Date(), today: here().day, pages: { contact: {}, join: {}, setup: {} } };
     const page = (item.kind === 'post' ? pages.post(s, item, []) : pages.event(s, item)).replace('<body>', '<body><p class="only-you">Only you can see this. Visitors see it when you publish it.</p>');
     return new Response(page, { headers: { ...pages.headers(false), ...COMMON } });
   }
@@ -81,7 +81,7 @@ export async function admin(request, env, ctx, details) {
 
     if (what === 'all' && request.method === 'GET') {
       const p = await store.pages(db);
-      if (!p.join.body) p.join = { body: pages.firstJoin(details), start: true };
+      p.setup = pages.setup(details, p.setup); if (!p.join.body) p.join = { body: pages.firstJoin(p.setup), start: true };
       return json({ ready: details.ready, short: password.length < 10, items: await store.list(db), pages: p }, 200, fresh);
     }
     if (what === 'item' && request.method === 'GET') { const i = await store.byId(db, url.searchParams.get('id') || ''); return i ? json({ item: i }, 200, fresh) : no(404, 'This isn’t here any more. Somebody may have deleted it.'); }
@@ -95,10 +95,11 @@ export async function admin(request, env, ctx, details) {
     }
     if (what === 'item' && request.method === 'DELETE') { await store.remove(db, url.searchParams.get('id') || ''); ctx.waitUntil(store.tidy(db).catch(e => console.error('Tidying:', e?.message))); return json({ ok: true }, 200, fresh); }
     if (what === 'page' && request.method === 'POST') {
-      const o = await body(6e5); if (o.name !== 'contact' && o.name !== 'join') throw new Wrong(400, 'That didn’t arrive complete. Try again.');
-      const old = (await store.pages(db))[o.name]; if (!o.force && (old.changed || 0) !== (o.changed || 0)) return no(409, 'Somebody else changed this while you had it open.', { page: old });
-      const page = await store.savePage(db, o.name, o.name === 'contact' ? checkContact(o.data || {}) : { body: clean(o.data?.body) }); ctx.waitUntil(store.tidy(db).catch(e => console.error('Tidying:', e?.message)));
-      return json({ page }, 200, fresh);
+      const o = await body(6e5); if (!['contact', 'join', 'setup'].includes(o.name)) throw new Wrong(400, 'That didn’t arrive complete. Try again.');
+      const p = await store.pages(db), old = p[o.name], x = o.data || {}; if (!o.force && (old.changed || 0) !== (o.changed || 0)) return no(409, 'Somebody else changed this while you had it open.', { page: old });
+      const page = await store.savePage(db, o.name, o.name === 'contact' ? checkContact(x) : o.name === 'join' ? { body: clean(x.body) } : checkSetup(x, details.setup, p.contact.address)); ctx.waitUntil(store.tidy(db).catch(e => console.error('Tidying:', e?.message)));
+      if (o.name !== 'setup') return json({ page }, 200, fresh);
+      const now = pages.setup(details, page); return json({ page: now, ...(p.join.body ? {} : { join: { body: pages.firstJoin(now), start: true } }) }, 200, fresh);
     }
     if (what === 'picture' && request.method === 'POST') {
       if (+request.headers.get('Content-Length') > 1400000) return no(413, 'This picture is too big.');
@@ -140,6 +141,23 @@ function check(o) {
     if (x.until_day && x.until_day < x.day) throw new Wrong(400, 'The last day is before the first day.');
     if (!x.until_day && x.time && x.until_time && x.until_time <= x.time) throw new Wrong(400, 'It ends before it starts. Check the two times.');
   }
+  return x;
+}
+function checkSetup(o, start, address) {
+  const list = v => Array.isArray(v) ? v.slice(0, 40).map(x => x || {}) : [];
+  const meeting = m => {
+    const x = { day: DAYS.includes(m.day) ? m.day : '', time: isTime(m.time ?? '') ? m.time : '', name: line(m.name, 80), who: line(m.who, 120) };
+    if (!x.name) throw new Wrong(400, 'One of the meetings has no name. Fill in what it is, or remove it.');
+    if (!x.day) throw new Wrong(400, `Choose the day of “${x.name}”.`);
+    return x;
+  };
+  const x = {
+    title: line(o.title, 40) || start.title, show: o.show === true, line: line(o.line, 60), service: meeting(o.service || {}), meetings: list(o.meetings).map(meeting), places: line(o.places, 400), join: lines(o.join, 600),
+    first: list(o.first).map(x => ({ q: line(x.q, 160), a: lines(x.a, 1000) })).filter(x => x.q || x.a)
+  }, under = line(o.under, 400);
+  if (!x.service.time) throw new Wrong(400, 'Fill in the time of the service.');
+  if (x.first.some(x => !x.q || !x.a)) throw new Wrong(400, 'One of the questions has no answer, or an answer has no question.');
+  if (under !== line(ownLines(x.service, address).under, 400)) x.under = under.slice(0, 160).trim();       // (otherwise it goes on following the address in Contact us)
   return x;
 }
 function checkContact(o) {

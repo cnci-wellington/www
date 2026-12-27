@@ -22,7 +22,7 @@ export async function open(env) {
 const all = async (q, ...v) => (await q.bind(...v).all()).results;
 const item = r => r && { ...r, body: r.body ? JSON.parse(r.body) : [], shown: !!r.shown };
 export const newId = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
-const both = rows => { const o = { contact: {}, join: {} }; for (const r of rows) o[r.name] = { ...JSON.parse(r.data), changed: r.changed }; return o; };
+const both = rows => { const o = { contact: {}, join: {}, setup: {} }; for (const r of rows) o[r.name] = { ...JSON.parse(r.data), changed: r.changed }; return o; };
 
 // ---- for visitors: only what is published. A page says all that it needs, and gets it in one trip to the database
 const LIST = 'SELECT id, kind, slug, title, intro, picture, words, day, time, until_day, until_time, place FROM items', items = rows => rows.map(item);

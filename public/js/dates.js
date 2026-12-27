@@ -1,6 +1,6 @@
 /* Days and times, always as they are in Wellington. A day is '2027-01-03', a time is '16:30'. Used by the server and by the editor. */
 const ZONE = 'Pacific/Auckland';
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 export function here(now = new Date()) {
@@ -19,6 +19,16 @@ export function dayWords(d, today) {
   return `${p.weekday} ${p.date} ${p.month}${far ? ' ' + p.year : ''}`;
 }
 export function clock(t) { const h = +t.slice(0, 2), m = t.slice(3); return `${h % 12 || 12}${m === '00' ? '' : ':' + m}\u00a0${h < 12 ? 'am' : 'pm'}`; }        // (never "6" on one line and "pm" on the next)
+
+// The day and time of the next service ({ day: 'Sunday', time: '16:30' }), in Wellington, whatever the computer's own clock says
+export function nextService(s, now = new Date()) {
+  const h = here(now), minutes = t => +t.slice(0, 2) * 60 + +t.slice(3); let ahead = (DAYS.indexOf(s.day) - DAYS.indexOf(parts(h.day).weekday) + 7) % 7;
+  if (!ahead && minutes(h.time) > minutes(s.time) + 20) ahead = 7;        // (twenty minutes in, it is still "today")
+  const day = new Date(Date.parse(h.day + 'T00:00:00Z') + ahead * 864e5).toISOString().slice(0, 10), p = parts(day), date = `${p.date} ${p.month}`, time = clock(s.time);
+  return { day, time, words: ahead === 0 ? `Today at\u00a0${time}` : ahead === 1 ? `Tomorrow, ${s.day} ${date}, at\u00a0${time}` : `${s.day} ${date} at\u00a0${time}` };
+}
+// The two lines on the big picture, as the website writes them by itself
+export const ownLines = (service, address, now) => ({ line: nextService(service, now).words, under: `Our next service${address ? ', at ' + address : ''}. Everyone is welcome.` });
 
 // From when to when: 4:30 pm to 6 pm
 export const hours = e => clock(e.time) + (e.until_time ? ' to ' + clock(e.until_time) : '');

@@ -1,0 +1,13 @@
+// The website of CNCI Wellington on Cloudflare: Workers & Pages > Create application > From Git repository > this repository.
+// Cloudflare reads this file. The first part of the address is the name: www.cnciwellington.workers.dev
+{
+  "name": "www",
+  "main": "worker.js",
+  "compatibility_date": "2025-10-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/", "/draft"]
+  }
+}

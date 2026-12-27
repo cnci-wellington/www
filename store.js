@@ -1,5 +1,5 @@
-/* The database of the website (Cloudflare D1, linked as DB in wrangler.jsonc): posts, events, the pages Contact us and Join us, pictures.
-   The tables are made by themselves when the admin page is opened for the first time. */
+/* The database of the website (Cloudflare D1, linked as DB in wrangler.jsonc): posts, events, Contact us, Join us, the setup, prayer requests, pictures.
+   The tables are made by themselves when the admin page is opened, or a prayer request is sent, for the first time. */
 import { clean, plain } from './public/js/text.js';
 
 const TABLES = [
@@ -10,7 +10,8 @@ const TABLES = [
   'CREATE INDEX IF NOT EXISTS items_order ON items (kind, shown, starts)',
   'CREATE TABLE IF NOT EXISTS pages (name TEXT PRIMARY KEY, data TEXT NOT NULL, changed INTEGER NOT NULL)',
   "CREATE TABLE IF NOT EXISTS pictures (id TEXT PRIMARY KEY, type TEXT NOT NULL, w INTEGER, h INTEGER, data TEXT NOT NULL, small_type TEXT NOT NULL DEFAULT '', small TEXT NOT NULL DEFAULT '', made INTEGER NOT NULL)",
-  'CREATE TABLE IF NOT EXISTS tries (who TEXT NOT NULL, at INTEGER NOT NULL)'
+  'CREATE TABLE IF NOT EXISTS tries (who TEXT NOT NULL, at INTEGER NOT NULL)',
+  "CREATE TABLE IF NOT EXISTS prayers (id TEXT PRIMARY KEY, name TEXT NOT NULL, words TEXT NOT NULL, email TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0)"
 ];
 const made = new WeakMap();
 export async function open(env) {
@@ -93,12 +94,23 @@ export async function tidy(db) {
   if (gone.length) await db.batch(gone.map(r => db.prepare('DELETE FROM pictures WHERE id = ?').bind(r.id)));
 }
 
+// ---- prayer requests: they come from the website, and only whoever is signed in can read them. After four weeks they are deleted
+export const FOUR_WEEKS = 28 * 864e5;
+export const expire = db => db.batch([db.prepare('DELETE FROM prayers WHERE at <= ?').bind(Date.now() - FOUR_WEEKS), db.prepare('DELETE FROM tries WHERE at < ?').bind(Date.now() - 864e5)]);
+export const prayersToday = async db => (await db.prepare('SELECT COUNT(*) AS n FROM prayers WHERE at > ?').bind(Date.now() - 864e5).first()).n;
+// (pressing "Send" twice doesn't make two)
+export const addPrayer = (db, x) => db.prepare('INSERT INTO prayers (id, name, words, email, phone, address, at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM prayers WHERE name = ? AND words = ? AND at > ?)').bind(newId(), x.name, x.words, x.email, x.phone, x.address, Date.now(), x.name, x.words, Date.now() - 36e5).run();
+export const prayers = async db => (await all(db.prepare('SELECT * FROM prayers WHERE at > ? ORDER BY done, at DESC'), Date.now() - FOUR_WEEKS)).map(r => ({ ...r, done: !!r.done, until: r.at + FOUR_WEEKS }));
+export const newPrayers = async db => (await db.prepare('SELECT COUNT(*) AS n FROM prayers WHERE done = 0 AND at > ?').bind(Date.now() - FOUR_WEEKS).first()).n;
+export const prayedFor = (db, id, done) => db.prepare('UPDATE prayers SET done = ? WHERE id = ?').bind(done ? 1 : 0, id).run();
+export const removePrayer = (db, id) => db.prepare('DELETE FROM prayers WHERE id = ?').bind(id).run();
+
 // ---- signing in: eight tries from one connection, then it has to wait a quarter of an hour. The right password makes them forgotten
 const triesSince = (db, who) => db.prepare('SELECT COUNT(*) AS n FROM tries WHERE who = ? AND at > ?').bind(who, Date.now() - 9e5);
 // A try is written down first and counted then, so that a hundred in the same moment don't get through either
-export async function mayTry(db, who) {
-  if ((await triesSince(db, who).first()).n >= 8) return false;
+export async function mayTry(db, who, most = 8) {
+  if ((await triesSince(db, who).first()).n >= most) return false;
   const r = await db.batch([db.prepare('DELETE FROM tries WHERE at < ?').bind(Date.now() - 864e5), db.prepare('INSERT INTO tries (who, at) VALUES (?, ?)').bind(who, Date.now()), triesSince(db, who)]);
-  return r[2].results[0].n <= 8;
+  return r[2].results[0].n <= most;
 }
 export const forgetTries = (db, who) => db.prepare('DELETE FROM tries WHERE who = ?').bind(who).run();

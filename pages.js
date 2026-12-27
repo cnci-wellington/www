@@ -3,12 +3,12 @@ import { esc as T, toHtml, plain, short, sizes, times } from './public/js/text.j
 import { DAYS, parts, dated, clock, hours, when, ownLines } from './public/js/dates.js';
 
 const NAME = 'CNCI Wellington', LONG = 'Christ New Creation International';
-const NAV = [['/posts', 'Posts'], ['/events', 'Events'], ['/join', 'Join us'], ['/contact', 'Contact us']];
+const NAV = [['/posts', 'Posts'], ['/events', 'Events'], ['/prayer', 'Prayer<span> request</span>'], ['/join', 'Join us'], ['/contact', 'Contact us']];
 
-export const headers = listed => ({
+export const headers = (listed, form) => ({
   'Content-Type': 'text/html; charset=utf-8',
   'Cache-Control': 'no-cache',                       // what has just been published has to be there at once
-  'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'self'; font-src 'self'; base-uri 'none'; form-action " + (form ? "'self'" : "'none'") + "; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', ...(listed ? {} : { 'X-Robots-Tag': 'noindex' })
 });
 
@@ -45,7 +45,7 @@ export const placeholder = origin => `${HEAD(NAME, `${LONG}, Wellington. Our new
 
 // ---- the parts that every page has
 const brand = s => `<a class="who" href="${s.base}/"><img src="/img/logo-192.webp" width="62" height="62" alt=""><b>${NAME}<span>${LONG}</span></b></a>`;
-const nav = s => `<nav aria-label="The pages">${NAV.map(([p, w]) => `<a href="${s.base + p}"${s.path === p ? ' aria-current="page"' : s.path.startsWith(p + '/') ? ' aria-current="true"' : ''}>${w}</a>`).join('')}</nav>`;
+const nav = s => `<nav aria-label="The pages">${NAV.filter(([p]) => p !== '/prayer' || set(s).prayer.show).map(([p, w]) => `<a href="${s.base + p}"${s.path === p ? ' aria-current="page"' : s.path.startsWith(p + '/') ? ' aria-current="true"' : ''}>${w}</a>`).join('')}</nav>`;
 function page(s, { title, description, picture, type = 'website', top, main, more = '' }) {
   return `${HEAD(title ? `${title} – ${NAME}` : `${NAME}: church on ${set(s).service.day} at ${clock(set(s).service.time)}`, description, s.origin,
     `<meta property="og:type" content="${type}"><meta property="og:url" content="${T(s.origin + s.base + (s.path === '/' ? '/' : s.path))}"><meta property="og:image" content="${T(s.origin + (picture ? '/pictures/' + picture : '/img/share.jpg'))}"><meta name="twitter:card" content="summary_large_image">\n${more}`)}
@@ -157,6 +157,29 @@ export function contact(s) {
   return page(s, {
     title: 'Contact us', description: `How to reach ${LONG}, Wellington.`, top: band(s, 'Contact us'),
     main: `<div class="in read contact">${any ? '' : `<p class="big">Our pastor’s contact details will follow soon. Until then, come and talk to us on ${T(t.day)} at ${clock(t.time)}.</p>`}${any || c.address ? list(s) : ''}${c.note ? `<p class="note">${T(c.note).replace(/\n/g, '<br>')}</p>` : ''}${c.body?.length ? `<div class="text">${toHtml(c.body)}</div>` : ''}</div>`
+  });
+}
+// The form for a prayer request. sent: it has arrived. wrong: what isn't right yet, with everything that was typed
+export function prayer(s, { sent = false, wrong = null, x = {}, at = Date.now() } = {}) {
+  const p = set(s).prayer, bad = k => wrong?.field === k ? ' aria-invalid="true" aria-describedby="wrong" autofocus' : '';
+  const field = (k, label, more) => `<label>${label}<input name="${k}" value="${T(x[k] || '')}" ${more}${bad(k)}></label>`, star = ' <i>*</i>', free = ' <span>(optional)</span>';
+  return page(s, {
+    title: 'Prayer request', description: `Send ${LONG}, Wellington, a prayer request.`, top: band(s, 'Prayer request'),
+    main: sent ? `<div class="in read"><p class="big">Thank you. Your prayer request has arrived, and we’ll pray for you.</p><p class="back"><a class="btn" href="${s.base}/">Go to the front page</a></p></div>` : `<div class="in read prayer">
+${p.verse ? `<blockquote><p>${broken(p.verse)}</p>${p.from ? `<cite>${T(p.from)}</cite>` : ''}</blockquote>` : ''}
+<form class="send" method="post" action="${s.base}/prayer">
+${wrong ? `<p class="wrong" id="wrong" role="alert">${T(wrong.say)}</p>` : ''}<p class="small">Please fill in the fields with a <i>*</i>.</p>
+${field('name', 'Name' + star, 'required maxlength="120" autocomplete="name"')}
+<label>Prayer request${star}<textarea name="words" rows="8" required maxlength="5000"${bad('words')}>${T(x.words || '')}</textarea></label>
+<h2>Stay connected</h2>
+<p>Fill these in if you’d like us to contact you.</p>
+${field('email', 'E-mail' + free, 'type="email" maxlength="160" autocomplete="email"')}
+${field('phone', 'Phone' + free, 'type="tel" maxlength="40" autocomplete="tel"')}
+${field('address', 'Address' + free, 'maxlength="200"')}
+<p class="trap" aria-hidden="true"><label>Leave this empty<input name="leave_empty" tabindex="-1" autocomplete="off"></label></p><input type="hidden" name="at" value="${Number(at) || 0}">
+<button class="btn">Send</button>
+</form>
+${p.under ? `<p class="under">${broken(p.under)}</p>` : ''}</div>`
   });
 }
 export const join = s => page(s, {

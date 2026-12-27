@@ -1,6 +1,6 @@
 # The website of CNCI Wellington
 
-The front page, posts, events, Join us and Contact us. Everything in them is written on the website itself, at
+The front page, posts, events, a form for prayer requests, Join us and Contact us. Everything is written on the website itself, at
 **`www.cnciwellington.workers.dev/admin`**. Nothing on the website leads there: whoever writes has to know the address.
 
 There is no password in this folder, and nothing about members.
@@ -29,12 +29,20 @@ After eight wrong tries, a connection has to wait a quarter of an hour.
 | --- | --- |
 | **Posts** | News: a title, the text, a picture, the date. A post with a later date appears on that day |
 | **Events** | The day and the time, where, the text, a picture. An event moves to "Past events" by itself |
+| **Prayer requests** | What people have sent with the form on the website: read it, mark it as prayed for, delete it, or save the list as an Excel file |
 | **Contact us** | The pastor's name, phone, e-mail and Facebook, and where the Sunday service is. What stays empty isn't shown |
 | **Join us** | The text of that page. It starts with a first text: check that it is right |
-| **Setup** | The rest of the front page: the title and the two lines on the big picture, "Every week" with the time of the service, the words under "Join us", and the questions of "Your first Sunday" |
+| **Setup** | The rest of the front page: the title and the two lines on the big picture, "Every week" with the time of the service, the words under "Join us", the questions of "Your first Sunday", and the words on the page for prayer requests |
 
 **Publish** puts it on the website at once. **Save as a draft** keeps it for later: only whoever is signed in can see it.
 Pictures are made smaller by themselves. Ask the people in a photo first, and the parents of children.
+
+### Prayer requests are private
+
+- They are never shown on the website. **Whoever has the password can read them**, so give it only to people who may.
+- Each one is deleted by itself **four weeks** after it was sent. An Excel file that somebody saved isn't: delete it when it is no longer needed.
+- The website sends no e-mail when a new one arrives. The menu of the admin page shows how many are new.
+- To stop taking them, open **Setup** and take the tick away at "Show this page on the website".
 
 ## For now, visitors see only the placeholder
 
@@ -72,9 +80,11 @@ From then on, every change on GitHub goes online by itself. What was written at 
 | `details.json` | Whether the website is ready, and the first texts |
 | `worker.js` | Answers every address |
 | `pages.js` | How the pages are put together |
-| `store.js` | The database: posts, events, Contact us, Join us, the setup, pictures |
+| `store.js` | The database: posts, events, Contact us, Join us, the setup, pictures, prayer requests |
+| `wrangler.jsonc` | The name, the database, and the hour of the night when old prayer requests are deleted |
 | `admin.js` | Signing in, and everything that the admin page saves |
-| `public/admin` | The admin page itself |
+| `prayer.js` | What is sent with the form for prayer requests |
+| `public/admin` | The admin page itself, and how the Excel file is made (`xlsx.js`) |
 | `public/css/site.css` | Colours, typefaces, sizes |
 | `public/js` | How a text is kept (`text.js`), days and times (`dates.js`) |
 | `public/img` | The logo, the city (`city.jpg`, `band.jpg`), and the picture that is shown with a shared link (`share.jpg`) |

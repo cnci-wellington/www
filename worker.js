@@ -5,17 +5,22 @@ import details from './details.json';
 import * as store from './store.js';
 import * as pages from './pages.js';
 import { admin } from './admin.js';
+import { receive } from './prayer.js';
 import { here } from './public/js/dates.js';
 
-const { q } = store, PAGES = /^\/(posts|events|contact|join)(\/|$)/;
+const { q } = store, PAGES = /^\/(posts|events|prayer|contact|join)(\/|$)/;
 
 export default {
+  // Every night: prayer requests that are four weeks old are deleted (the hour is in wrangler.jsonc)
+  async scheduled(event, env) { const db = await store.open(env); if (db) await store.expire(db); },
+
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     let path = url.pathname;
     if (path === '/admin' || path.startsWith('/admin/')) return admin(request, env, ctx, details);
-    if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Only for reading.', { status: 405, headers: { Allow: 'GET, HEAD' } });
-    const answer = (html, status = 200) => new Response(request.method === 'HEAD' ? null : html, { status, headers: pages.headers(details.ready && status === 200) });
+    const post = request.method === 'POST' && /^(\/draft)?\/prayer$/.test(path);                          // the only thing that visitors can send
+    if (request.method !== 'GET' && request.method !== 'HEAD' && !post) return new Response('Only for reading.', { status: 405, headers: { Allow: 'GET, HEAD' } });
+    const answer = (html, status = 200) => new Response(request.method === 'HEAD' ? null : html, { status, headers: pages.headers(details.ready && status === 200, path === '/prayer') });
     const go = to => new Response(null, { status: 302, headers: { Location: to, 'Cache-Control': 'no-cache' } });
     if (path.startsWith('/pictures/')) return picture(env, path.slice(10), request.method === 'HEAD');
     if (path !== '/' && path.endsWith('/')) return go((path.replace(/\/+$/, '') || '/').replace(/^\/+/, '/') + url.search);
@@ -24,7 +29,7 @@ export default {
     let base = '';
     if (path === '/draft' || path.startsWith('/draft/')) {
       base = '/draft'; path = '/' + path.slice(6).replace(/^\/+/, '');                     // (never "//somewhere", which would be another website)
-      if (details.ready) return go(path + url.search);
+      if (details.ready) { if (!post) return go(path + url.search); base = ''; }
     } else if (!details.ready) return path === '/' ? answer(pages.placeholder(url.origin)) : PAGES.test(path) ? go('/') : env.ASSETS.fetch(request);
 
     const now = new Date(), clock = here(now), today = clock.day, at = today + 'T' + clock.time;
@@ -41,15 +46,21 @@ export default {
       return answer(pages.home(site, posts, events));
     }
     if (path === '/posts') {
-      const page = Math.max(1, Math.min(9999, parseInt(url.searchParams.get('page'), 10) || 1)), [posts] = await read(q.posts(today, 11, (page - 1) * 10));
+      const page = Math.max(1, Math.min(9999, parseInt(url.searchParams.get('page'), 10) || 1)); let posts; [site.pages, posts] = await read(q.pages(), q.posts(today, 11, (page - 1) * 10));
       return page > 1 && !posts.length ? go(base + '/posts') : answer(pages.posts(site, posts.slice(0, 10), page, posts.length > 10));
     }
     if (path === '/events') { let coming, past; [site.pages, coming, past] = await read(q.pages(), q.coming(at, 100), q.past(at, 12)); return answer(pages.events(site, coming, past)); }
     if (path === '/contact' || path === '/join') { [site.pages] = await read(q.pages()); return answer(pages[path.slice(1)](site)); }
+    if (path === '/prayer') {
+      [site.pages] = await read(q.pages()); if (!pages.setup(details, site.pages.setup).prayer.show) return answer(pages.missing(site), 404);
+      if (!post) return answer(pages.prayer(site, { sent: url.searchParams.has('sent') }));
+      const r = await receive(request, env); return r.sent ? new Response(null, { status: 303, headers: { Location: base + '/prayer?sent', 'Cache-Control': 'no-store' } }) : answer(pages.prayer(site, r), r.status);
+    }
     if ((m = path.match(/^\/(post|event)s\/([a-z0-9-]{1,90})$/))) {
-      const [item, posts] = await read(q.one(m[1], m[2]), q.posts(today, m[1] === 'post' ? 4 : 0));
+      let item, posts; [site.pages, item, posts] = await read(q.pages(), q.one(m[1], m[2]), q.posts(today, m[1] === 'post' ? 4 : 0));
       if (item && (item.kind === 'event' || item.day <= today)) return answer(item.kind === 'post' ? pages.post(site, item, posts.filter(p => p.id !== item.id).slice(0, 3)) : pages.event(site, item));
     }
+    if (!m) [site.pages] = await read(q.pages());
     return answer(pages.missing(site), 404);
   }
 };

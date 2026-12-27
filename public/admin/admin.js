@@ -1,6 +1,6 @@
 /* The admin page: posts, events, Contact us, Join us. The server checks everything again (admin.js in the main folder). */
 import { toHtml, clean, esc, address, times } from '/js/text.js';
-import { here, dated, when, dayWords, isDay, DAYS, isTime, ownLines } from '/js/dates.js';
+import { here, dated, when, dayWords, isDay, DAYS, isTime, ownLines, clock } from '/js/dates.js';
 
 const app = document.getElementById('app'), $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 let all = null;                    // what the server gave: the list of posts and events, the two pages
@@ -64,7 +64,7 @@ let again = null; function signInAgain() {
 // ---- the frame: the menu on the left (on a phone, along the top)
 function frame() {
   app.innerHTML = `<header class="side"><p class="church"><img src="/img/logo-192.webp" width="40" height="40" alt=""><b>CNCI Wellington</b></p>
-<nav aria-label="Admin"><a href="#posts">Posts</a><a href="#events">Events</a><a href="#contact">Contact us</a><a href="#join">Join us</a><a href="#setup">Setup</a></nav>
+<nav aria-label="Admin"><a href="#posts">Posts</a><a href="#events">Events</a><a href="#prayers">Prayer<span> requests</span><em></em></a><a href="#contact">Contact<span> us</span></a><a href="#join">Join<span> us</span></a><a href="#setup">Setup</a></nav>
 <p class="foot-links"><a href="${base()}/" target="_blank" rel="noopener">See the website</a><button type="button" class="out">Sign out</button></p></header>
 <main class="work"><div class="tips"></div><div class="view"></div></main>`;
   $('.out').onclick = async () => { if (!await leaveIt()) return; open = null; try { await ask('logout', { method: 'POST' }); } catch { } location.hash = ''; location.reload(); };
@@ -72,19 +72,21 @@ function frame() {
 }
 async function start() {
   try { all = await ask('all'); } catch (e) { app.innerHTML = `<main class="card"><h1>The admin page didn’t open</h1><p>${esc(e.message)}</p><button class="main" type="button">Try again</button></main>`; $('button').onclick = start; return; }
-  frame(); show();
+  frame(); count(all.prayers); show();
 }
+// How many prayer requests nobody has prayed for yet, next to the word in the menu
+const count = n => { const e = $('.side nav em'); e.textContent = n || ''; e.title = n ? `${n} new` : ''; };
 
 // ---- where we are: #posts, #post/new, #post/<id> …
 let place = ''; async function show() {
   const to = location.hash.slice(1) || 'posts';
   if (to === place && open) return;
   if (!await leaveIt()) { history.replaceState(null, '', '#' + place); return; }
-  open = null; place = to; const [what, id] = to.split('/'); $('.tips').hidden = !!id;
+  open = null; place = to; $('.view').onclick = null; const [what, id] = to.split('/'); $('.tips').hidden = !!id;
   $$('.side nav a').forEach(a => a.hash.startsWith('#' + what) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   scrollTo(0, 0);
   try {
-    if (what === 'posts' || what === 'events') return list(what.slice(0, -1));
+    if (what === 'posts' || what === 'events') return list(what.slice(0, -1)); if (what === 'prayers') return await prayers();
     if ((what === 'post' || what === 'event') && id) { const item = id === 'new' ? { kind: what, title: '', body: [], picture: '', words: '', day: what === 'post' ? today() : '', time: '', until_day: '', until_time: '', place: '', shown: false } : (await ask('item?id=' + encodeURIComponent(id))).item; if (place === to) write(item); return; }
     if (Object.hasOwn(FORMS, what)) return FORMS[what]();
     location.hash = 'posts';
@@ -99,6 +101,34 @@ function list(kind) {
   const gone = i => (i.until_day || i.day) < t;
   $('.view').innerHTML = `<div class="head"><h1>${w.many}</h1><a class="button main" href="#${kind}/new">${w.add}</a></div>${items.length ? kind === 'post' ? part('', items) : part('', items.filter(i => !gone(i)).reverse()) + part('Past events', items.filter(gone)) || '' : `<p class="empty">${kind === 'post' ? 'There are no posts yet. Write the first one: some news, a thank you, or what the message was about on Sunday.' : 'There are no events yet. Add the first one, such as a special service or a shared meal.'}</p>`}`;
   document.title = w.many + ' – Admin';
+}
+
+// ---- prayer requests. They come from the website and are only ever shown here
+async function prayers() {
+  let l = (await ask('prayers')).prayers; if (place !== 'prayers') return; const t = today(), day = at => here(new Date(at)).day, moment = at => { const h = here(new Date(at)); return `${h.day === t ? 'Today' : dayWords(h.day, t)}, ${clock(h.time)}`; };
+  const card = p => `<li data-id="${p.id}"><h3>${esc(p.name)}</h3><p class="when">${moment(p.at)}</p><p class="words">${esc(p.words)}</p>${p.email || p.phone || p.address ? `<p class="can">${[p.email && `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`, p.phone && `<a href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">${esc(p.phone)}</a>`, p.address && esc(p.address)].filter(Boolean).map(x => `<span>${x}</span>`).join('')}</p>` : ''}
+<p class="buttons"><button type="button" class="prayed">${p.done ? 'Back to “New”' : 'Mark as prayed for'}</button><button type="button" class="red">Delete</button><span class="small">Is deleted by itself on ${dayWords(day(p.until), t)}</span></p></li>`;
+  const draw = () => {
+    const a = l.filter(p => !p.done), b = l.filter(p => p.done), part = (h, l) => l.length ? `<h2>${h}</h2><ul class="prayers">${l.map(card).join('')}</ul>` : '';
+    $('.view').innerHTML = `<div class="head"><h1>Prayer requests</h1>${l.length ? '<button type="button" class="excel">Save as an Excel file</button>' : ''}</div><p class="lead-in">Only whoever is signed in here can see them. Each one is deleted by itself after four weeks.${l.length ? ' An Excel file that you save isn’t: delete it yourself when you no longer need it.' : ''}</p>
+${l.length ? part('New', a) + part('Prayed for', b) : `<p class="empty">There are no prayer requests right now. When somebody sends one on the <a href="${base()}/prayer" target="_blank" rel="noopener">website</a>, it appears here.</p>`}`;
+  };
+  draw(); document.title = 'Prayer requests – Admin'; count(l.filter(p => !p.done).length);
+  $('.view').onclick = async e => {
+    const b = e.target.closest('button'), li = b?.closest('li'), p = li && l.find(p => p.id === li.dataset.id); if (!b || place !== 'prayers') return;
+    try {
+      if (b.matches('.excel')) return await excel(l, day);
+      if (!p) return; const i = $$('.prayers li').indexOf(li);
+      if (b.matches('.prayed')) { count((await ask('prayer', { method: 'POST', data: { id: p.id, done: !p.done } })).prayers); p.done = !p.done; }
+      else { if (await question(`<h2>Delete the request from ${esc(p.name)}?</h2><p>It’s gone for good, and you can’t get it back.</p>`, [['', 'Keep it', 'main'], ['delete', 'Delete it', 'red']]) !== 'delete') return; count((await ask('prayer?id=' + p.id, { method: 'DELETE' })).prayers); l = l.filter(x => x !== p); note('Deleted.'); }
+      draw(); ($$('.prayers .prayed')[Math.min(i, l.length - 1)] || $('.view a'))?.focus();
+    } catch (x) { failed(x); }
+  };
+}
+async function excel(l, day) {
+  const { xlsx } = await import('/admin/xlsx.js'), h = at => { const x = here(new Date(at)); return x.day + 'T' + x.time; };
+  const file = xlsx('Prayer requests', [['Received', 23, 'date'], ['Name', 24], ['Prayer request', 72], ['E-mail', 28], ['Phone', 17], ['Address', 30], ['Prayed for', 12], ['Deleted from the website on', 27, 'date']], l.map(p => [h(p.at), p.name, p.words, p.email, p.phone, p.address, p.done ? 'Yes' : 'No', day(p.until)]));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = `Prayer requests ${today()}.xlsx`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); note('Saved as an Excel file. It’s with your downloads.');
 }
 
 // ---- the text: typed here as on the page, kept as blocks (js/text.js)
@@ -331,7 +361,7 @@ function setup() {
   const X = what => `<button type="button" class="x" aria-label="Remove ${what}" title="Remove"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
   const meeting = (m, own) => `<div class="meeting"><label><span>Day</span><select data-is="day">${DAYS.map(d => `<option${d === m.day ? ' selected' : ''}>${d}</option>`).join('')}</select></label><label><span>Time</span><input data-is="time" type="time" value="${v(m.time)}"></label><label class="wide"><span>What</span><input data-is="name" maxlength="80" value="${v(m.name)}" placeholder="What it is"></label><label class="wide"><span>For whom</span><input data-is="who" maxlength="120" value="${v(m.who)}" placeholder="For whom, if you like"></label>${own ? '' : X('this meeting')}</div>`;
   const question = q => `<div class="question"><label><span>Question</span><input maxlength="160" value="${v(q.q)}" placeholder="The question"></label>${X('this question')}<label class="wide"><span>Answer</span><textarea rows="2" maxlength="1000" placeholder="The answer">${v(q.a)}</textarea></label></div>`;
-  pageForm('setup', 'Setup', `<p class="lead-in">Everything on the front page that isn’t a post, an event or Contact us.</p>
+  pageForm('setup', 'Setup', `<p class="lead-in">Everything on the front page that isn’t a post, an event or Contact us, and the page for prayer requests.</p>
 <fieldset class="setup"><legend>The big picture</legend><label>Title<input name="title" maxlength="40" value="${v(s.title)}"></label>
 <label class="tick"><input type="checkbox" name="show"${s.show ? ' checked' : ''}>Show two lines at the bottom left</label><p class="small">The day of the next service, or your own words.</p>
 <div class="if-shown"><label>First line<input name="line" maxlength="60" value="${v(s.line)}" aria-describedby="by-itself"></label><p class="small" id="by-itself"></p>
@@ -341,11 +371,14 @@ function setup() {
 <label>The sentence under them<textarea name="places" rows="3" maxlength="400">${v(s.places)}</textarea></label></fieldset>
 <fieldset class="setup"><legend>Join us, on the front page</legend><label class="hide-word"><span>The words under “Join us”</span><textarea name="join" rows="3" maxlength="600">${v(s.join)}</textarea></label>
 <p class="small">The button “How to join us” opens the page Join us. That page has <a href="#join">its own text</a>.</p></fieldset>
+<fieldset class="setup"><legend>Prayer request</legend><label class="tick"><input type="checkbox" name="prayer"${s.prayer.show ? ' checked' : ''}>Show this page on the website</label><p class="small">What people send there is in the menu, under <a href="#prayers">Prayer requests</a>.</p>
+<div class="if-prayer"><label>The Bible verse<textarea name="verse" rows="3" maxlength="600">${v(s.prayer.verse)}</textarea></label><label>Where it is in the Bible<input name="from" maxlength="80" value="${v(s.prayer.from)}"></label>
+<label>The words under the form<textarea name="beneath" rows="4" maxlength="1000">${v(s.prayer.under)}</textarea></label></div></fieldset>
 <fieldset class="setup"><legend>Your first Sunday</legend><p class="small">These questions are on the front page as long as there are no posts. The page Join us starts with them, too, until you change its text there.</p>
 <div class="questions rows">${s.first.map(question).join('')}</div><button type="button" class="add">Add a question</button></fieldset>`, f => {
     const is = (r, k) => $(`[data-is=${k}]`, r).value.trim(), row = r => Object.fromEntries(['day', 'time', 'name', 'who'].map(k => [k, is(r, k)]));
     const look = () => {
-      const service = row($('.service', f)), line = f.line.value.trim(), own = isTime(service.time) ? ownLines(service, address).line : ''; $('.if-shown', f).hidden = !f.show.checked; f.line.placeholder = own;
+      const service = row($('.service', f)), line = f.line.value.trim(), own = isTime(service.time) ? ownLines(service, address).line : ''; $('.if-shown', f).hidden = !f.show.checked; $('.if-prayer', f).hidden = !f.prayer.checked; f.line.placeholder = own;
       $('#by-itself', f).textContent = line ? 'These are your own words, so the website doesn’t change them. Remember to change them after that day.' : 'As long as this is empty, the website writes the day of the next service here, and changes it every week by itself.';
       $('.sample b', f).textContent = times(line) || own; $('.sample span', f).textContent = times(f.under.value.trim());
     };
@@ -354,7 +387,7 @@ function setup() {
       const x = e.target.closest('.x'), add = e.target.closest('.add'); if (x) { const r = x.parentNode, n = r.nextElementSibling || r.previousElementSibling || r.parentNode.nextElementSibling; r.remove(); (n.matches('button') ? n : $('input,select', n)).focus(); }
       if (add) { const l = add.previousElementSibling; l.insertAdjacentHTML('beforeend', l.matches('.meetings') ? meeting({ day: 'Sunday' }) : question({})); $('select,input', l.lastElementChild).focus(); }
     });
-    return () => ({ title: f.title.value.trim(), show: f.show.checked, line: f.line.value.trim(), under: f.under.value.trim(), service: row($('.service', f)), meetings: $$('.meetings .meeting', f).map(row), places: f.places.value.trim(), join: f.join.value.trim(), first: $$('.question', f).map(q => ({ q: $('input', q).value.trim(), a: $('textarea', q).value.trim() })) });
+    return () => ({ title: f.title.value.trim(), show: f.show.checked, line: f.line.value.trim(), under: f.under.value.trim(), service: row($('.service', f)), meetings: $$('.meetings .meeting', f).map(row), places: f.places.value.trim(), join: f.join.value.trim(), prayer: { show: f.prayer.checked, verse: f.verse.value.trim(), from: f.from.value.trim(), under: f.beneath.value.trim() }, first: $$('.question', f).map(q => ({ q: $('input', q).value.trim(), a: $('textarea', q).value.trim() })) });
   });
 }
 

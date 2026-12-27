@@ -21,6 +21,13 @@
       { "q": "What should I wear?", "a": "Whatever you normally wear." },
       { "q": "Can I bring my children?", "a": "Yes, please do." },
       { "q": "Will I be asked for money?", "a": "No. Some of us give as part of our worship, but as a guest you don’t need to." }
-    ]
+    ],
+
+    "prayer": {
+      "show": true,
+      "verse": "Don’t worry about anything; instead, pray about everything. Tell God what you need, and thank him for all he has done.",
+      "from": "Philippians 4:6 (NLT)",
+      "under": "Your request isn’t shown on this website. Only the people at our church who look after it can read it, and after four weeks it’s deleted here.\nIf somebody is in danger, call 111. If you need to talk to someone now, call or text 1737. It’s free, at any time of the day or night."
+    }
   }
 }

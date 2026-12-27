@@ -56,7 +56,7 @@ export async function admin(request, env, ctx, details) {
   if (!api) {
     const item = until ? await store.byId(db, path.slice(12)) : null;
     if (!item) return new Response(null, { status: 302, headers: { Location: '/admin', ...COMMON } });
-    const s = { origin: url.origin, base: details.ready ? '' : '/draft', path: '/' + item.kind + 's/' + item.slug, details, now: new Date(), today: here().day, pages: { contact: {}, join: {}, setup: {} } };
+    const s = { origin: url.origin, base: details.ready ? '' : '/draft', path: '/' + item.kind + 's/' + item.slug, details, now: new Date(), today: here().day, pages: await store.pages(db) };
     const page = (item.kind === 'post' ? pages.post(s, item, []) : pages.event(s, item)).replace('<body>', '<body><p class="only-you">Only you can see this. Visitors see it when you publish it.</p>');
     return new Response(page, { headers: { ...pages.headers(false), ...COMMON } });
   }
@@ -68,7 +68,7 @@ export async function admin(request, env, ctx, details) {
 
   try {
     if (what === 'login' && request.method === 'POST') {
-      const o = await body(4000), who = hex(await sha('who|' + password + connection(request))).slice(0, 24);       // (the address itself isn't kept)
+      const o = await body(4000), who = await visitor(request, env, 'who');
       if (!await store.mayTry(db, who)) return no(429, 'That was wrong too many times. Wait a quarter of an hour, and try again.');
       const right = await same(String(o.password ?? '').trim(), password) && USERNAME.test(o.username ?? '');
       if (!right) return no(401, 'The username or the password isn’t right.');
@@ -82,7 +82,7 @@ export async function admin(request, env, ctx, details) {
     if (what === 'all' && request.method === 'GET') {
       const p = await store.pages(db);
       p.setup = pages.setup(details, p.setup); if (!p.join.body) p.join = { body: pages.firstJoin(p.setup), start: true };
-      return json({ ready: details.ready, short: password.length < 10, items: await store.list(db), pages: p }, 200, fresh);
+      return json({ ready: details.ready, short: password.length < 10, items: await store.list(db), pages: p, prayers: await store.newPrayers(db) }, 200, fresh);
     }
     if (what === 'item' && request.method === 'GET') { const i = await store.byId(db, url.searchParams.get('id') || ''); return i ? json({ item: i }, 200, fresh) : no(404, 'This isn’t here any more. Somebody may have deleted it.'); }
     if (what === 'item' && request.method === 'POST') {
@@ -97,10 +97,13 @@ export async function admin(request, env, ctx, details) {
     if (what === 'page' && request.method === 'POST') {
       const o = await body(6e5); if (!['contact', 'join', 'setup'].includes(o.name)) throw new Wrong(400, 'That didn’t arrive complete. Try again.');
       const p = await store.pages(db), old = p[o.name], x = o.data || {}; if (!o.force && (old.changed || 0) !== (o.changed || 0)) return no(409, 'Somebody else changed this while you had it open.', { page: old });
-      const page = await store.savePage(db, o.name, o.name === 'contact' ? checkContact(x) : o.name === 'join' ? { body: clean(x.body) } : checkSetup(x, details.setup, p.contact.address)); ctx.waitUntil(store.tidy(db).catch(e => console.error('Tidying:', e?.message)));
+      const page = await store.savePage(db, o.name, o.name === 'contact' ? checkContact(x) : o.name === 'join' ? { body: clean(x.body) } : checkSetup(x, details.setup, p.contact.address, old)); ctx.waitUntil(store.tidy(db).catch(e => console.error('Tidying:', e?.message)));
       if (o.name !== 'setup') return json({ page }, 200, fresh);
       const now = pages.setup(details, page); return json({ page: now, ...(p.join.body ? {} : { join: { body: pages.firstJoin(now), start: true } }) }, 200, fresh);
     }
+    if (what === 'prayers' && request.method === 'GET') { ctx.waitUntil(store.expire(db).catch(e => console.error('Four weeks:', e?.message))); return json({ prayers: await store.prayers(db) }, 200, fresh); }
+    if (what === 'prayer' && request.method === 'POST') { const o = await body(1000); await store.prayedFor(db, String(o.id ?? ''), o.done === true); return json({ prayers: await store.newPrayers(db) }, 200, fresh); }
+    if (what === 'prayer' && request.method === 'DELETE') { await store.removePrayer(db, url.searchParams.get('id') || ''); return json({ prayers: await store.newPrayers(db) }, 200, fresh); }
     if (what === 'picture' && request.method === 'POST') {
       if (+request.headers.get('Content-Length') > 1400000) return no(413, 'This picture is too big.');
       const b = new Uint8Array(await request.arrayBuffer()); if (b.length > 1400000) return no(413, 'This picture is too big.');
@@ -123,12 +126,14 @@ function connection(request) {
   const [front, back = []] = a.split('::').map(x => x ? x.split(':') : []), zeros = Array(Math.max(0, 8 - front.length - back.length)).fill('0');        // ("::" stands for zeros that are left out)
   return [...front, ...zeros, ...back].slice(0, 4).map(x => x.replace(/^0+(?=.)/, '').toLowerCase()).join(':');
 }
+// (the address itself isn't kept, only a number that is made from it)
+export const visitor = async (request, env, what) => hex(await sha(what + '|' + passwordOf(env) + connection(request))).slice(0, 24);
 function kindOf(b) {
   const at = (i, ...v) => v.every((x, k) => b[i + k] === x);
   return at(0, 0xff, 0xd8, 0xff) ? 'image/jpeg' : at(0, 0x89, 0x50, 0x4e, 0x47) ? 'image/png' : at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50) ? 'image/webp' : at(0, 0x47, 0x49, 0x46, 0x38) ? 'image/gif' : '';
 }
-const line = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim().slice(0, n);
-const lines = (v, n) => String(v ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, ' ').trim().slice(0, n);
+export const line = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim().slice(0, n);
+export const lines = (v, n) => String(v ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, ' ').trim().slice(0, n);
 
 function check(o) {
   const kind = o.kind === 'post' || o.kind === 'event' ? o.kind : null; if (!kind) throw new Wrong(400, 'That didn’t arrive complete. Try again.');
@@ -143,7 +148,7 @@ function check(o) {
   }
   return x;
 }
-function checkSetup(o, start, address) {
+function checkSetup(o, start, address, old) {
   const list = v => Array.isArray(v) ? v.slice(0, 40).map(x => x || {}) : [];
   const meeting = m => {
     const x = { day: DAYS.includes(m.day) ? m.day : '', time: isTime(m.time ?? '') ? m.time : '', name: line(m.name, 80), who: line(m.who, 120) };
@@ -154,16 +159,19 @@ function checkSetup(o, start, address) {
   const x = {
     title: line(o.title, 40) || start.title, show: o.show === true, line: line(o.line, 60), service: meeting(o.service || {}), meetings: list(o.meetings).map(meeting), places: line(o.places, 400), join: lines(o.join, 600),
     first: list(o.first).map(x => ({ q: line(x.q, 160), a: lines(x.a, 1000) })).filter(x => x.q || x.a)
-  }, under = line(o.under, 400);
+  }, under = line(o.under, 400), y = o.prayer;
+  // (a window that was opened before the website had this page doesn't know about it: then it stays as it was)
+  if (y && typeof y === 'object') x.prayer = { show: y.show === true, verse: lines(y.verse, 600), from: line(y.from, 80), under: lines(y.under, 1000) }; else if (old.prayer) x.prayer = old.prayer;
   if (!x.service.time) throw new Wrong(400, 'Fill in the time of the service.');
   if (x.first.some(x => !x.q || !x.a)) throw new Wrong(400, 'One of the questions has no answer, or an answer has no question.');
   if (under !== line(ownLines(x.service, address).under, 400)) x.under = under.slice(0, 160).trim();       // (otherwise it goes on following the address in Contact us)
   return x;
 }
+export const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;.]{2,}$/, PHONE = t => t.replace(/\D/g, '').length >= 6 && !/[^\d\s()+.-]/.test(t);
 function checkContact(o) {
   const c = { pastor: line(o.pastor, 120), phone: line(o.phone, 40), email: line(o.email, 160), facebook: line(o.facebook, 400), address: line(o.address, 200), note: lines(o.note, 600), body: clean(o.body) };
-  if (c.phone && (c.phone.replace(/\D/g, '').length < 6 || /[^\d\s()+.-]/.test(c.phone))) throw new Wrong(400, 'The phone number can only have digits, spaces, brackets and a +.');
-  if (c.email && !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;.]{2,}$/.test(c.email)) throw new Wrong(400, 'The e-mail address isn’t complete.');
+  if (c.phone && !PHONE(c.phone)) throw new Wrong(400, 'The phone number can only have digits, spaces, brackets and a +.');
+  if (c.email && !EMAIL.test(c.email)) throw new Wrong(400, 'The e-mail address isn’t complete.');
   if (c.facebook) { const f = address(/^[\w-]+$/.test(c.facebook) ? 'facebook.com/' + c.facebook : c.facebook); if (!/^https?:\/\/([a-z-]+\.)?(facebook\.com|fb\.(com|me))\//i.test(f)) throw new Wrong(400, 'The Facebook address isn’t right. It looks like facebook.com/yourpage.'); c.facebook = f; }
   return c;
 }

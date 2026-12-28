@@ -4,7 +4,7 @@ import { here, dated, when, dayWords, isDay, DAYS, isTime, ownLines, clock, leav
 
 const app = document.getElementById('app'), $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 let all = null;                    // what the server gave: the list of posts and events, the two pages
-let open = null;                   // what is being written: { unsaved() }
+let open = null;                   // what is being written: { unsaved(), text(): { data, changed } }
 const today = () => here().day, base = () => all.ready ? '' : '/draft';
 const WORDS = { post: { one: 'post', many: 'Posts', add: 'New post' }, event: { one: 'event', many: 'Events', add: 'New event' } };
 
@@ -32,8 +32,30 @@ function question(html, buttons) {
     d.addEventListener('close', () => { done(d.returnValue); d.remove(); }); document.body.append(d); d.showModal(); d.input = $('input', d); (d.input || $('button', d)).focus(); question.last = d;
   });
 }
-const leaveIt = async () => !open?.unsaved() || await question('<h2>Your text isn’t saved yet</h2><p>If you leave now, the changes are gone.</p>', [['stay', 'Keep writing', 'main'], ['leave', 'Leave without saving']]) === 'leave';
+const leaveIt = async () => { const go = !open?.unsaved() || await question('<h2>Your text isn’t saved yet</h2><p>If you leave now, the changes are gone.</p>', [['stay', 'Keep writing', 'main'], ['leave', 'Leave without saving']]) === 'leave'; if (go) kept.drop(place); return go; };
 addEventListener('beforeunload', e => { if (open?.unsaved()) e.preventDefault(); });
+
+// ---- a text that isn't saved yet is also kept on this phone or computer. A phone closes a page in the background when it needs the
+//      room, for its camera say, and doesn't ask: the text was gone. It comes back when the same page is opened again, for 30 days
+const KEPT = 'cnci-unsaved:';
+const kept = {
+  get(at) { try { const x = JSON.parse(localStorage.getItem(KEPT + at)); return x?.data && Date.now() - x.at < 30 * 864e5 ? x : null; } catch { return null; } },
+  put(at, x) { try { localStorage.setItem(KEPT + at, JSON.stringify({ ...x, at: Date.now() })); } catch { /* it works without */ } },
+  drop(at) { try { localStorage.removeItem(KEPT + at); } catch { } },
+  all() { try { return Object.keys(localStorage).filter(k => k.startsWith(KEPT)).map(k => k.slice(KEPT.length)).filter(at => kept.get(at) || kept.drop(at)); } catch { return []; } }
+};
+const keep = () => { if (!open || !all) return; open.unsaved() ? kept.put(place, open.text()) : kept.drop(place); };
+setInterval(keep, 2000); document.addEventListener('visibilitychange', () => { if (document.hidden) keep(); }); addEventListener('pagehide', keep);
+const cameBack = x => `<p class="tip back"><span>This isn’t saved yet. It was kept here when the page closed.${x.lost ? ' A picture in it was too old to be kept. Add it again.' : ''}</span><button type="button" class="throw">Throw it away</button></p>`;
+const called = at => ({ contact: 'Contact us', join: 'Join us', setup: 'Setup' })[at] || `“${kept.get(at)?.data.title || 'Without a title'}”`;
+// (the server cleans up a picture that was added but never saved after a day: then the text comes back without it)
+async function stillThere(at) {
+  const x = kept.get(at); if (!x) return; const d = x.data, gone = new Set();
+  await Promise.all([...new Set([d.picture, ...(d.body || []).map(b => b.img)].filter(Boolean))].map(async id => { try { if ((await fetch('/pictures/' + id, { method: 'HEAD', cache: 'no-store' })).status === 404) gone.add(id); } catch { } }));
+  if (gone.size) kept.put(at, { ...x, lost: true, data: { ...d, ...(gone.has(d.picture) ? { picture: '', words: '' } : {}), ...(d.body ? { body: d.body.filter(b => !gone.has(b.img)) } : {}) } });
+}
+// (what comes back can be thrown away: then the page is as it was saved last)
+const throwAway = f => { const b = $('.throw', f); if (b) b.onclick = () => { kept.drop(place); open = null; show(); }; };
 
 // ---- signing in
 const form = (again = false) => `<form class="sign-in"><p class="wrong" role="alert"></p>
@@ -67,8 +89,12 @@ function frame() {
 <nav aria-label="Admin"><a href="#posts">Posts</a><a href="#events">Events</a><a href="#prayers">Prayer<span> requests</span><em></em></a><a href="#contact">Contact<span> us</span></a><a href="#join">Join<span> us</span></a><a href="#setup">Setup</a></nav>
 <p class="foot-links"><a href="${base()}/" target="_blank" rel="noopener">See the website</a><button type="button" class="out">Sign out</button></p></header>
 <main class="work"><div class="tips"></div><div class="view"></div></main>`;
-  $('.out').onclick = async () => { if (!await leaveIt()) return; open = null; try { await ask('logout', { method: 'POST' }); } catch { } location.hash = ''; location.reload(); };
-  $('.tips').innerHTML = (all.ready ? '' : `<p class="tip">Visitors still see “Our new website is on its way.” You can look at the whole website at <a href="/draft" target="_blank" rel="noopener">${location.host}/draft</a>.</p>`) + (all.short ? '<p class="tip">The password is short, so it’s easy to guess. Choose a longer one on Cloudflare.</p>' : '');
+  $('.out').onclick = async () => {
+    if (!await leaveIt()) return; const l = kept.all();
+    if (l.length && await question(`<h2>${l.length > 1 ? 'Some texts aren’t' : esc(called(l[0])) + ' isn’t'} saved yet</h2><p>If you sign out now, ${l.length > 1 ? 'they’re' : 'it’s'} gone.</p>`, [['stay', 'Stay signed in', 'main'], ['leave', 'Sign out anyway', 'red']]) !== 'leave') return;
+    open = null; l.forEach(kept.drop); try { await ask('logout', { method: 'POST' }); } catch { } location.hash = ''; location.reload();
+  };
+  tips = (all.ready ? '' : `<p class="tip">Visitors still see “Our new website is on its way.” You can look at the whole website at <a href="/draft" target="_blank" rel="noopener">${location.host}/draft</a>.</p>`) + (all.short ? '<p class="tip">The password is short, so it’s easy to guess. Choose a longer one on Cloudflare.</p>' : '');
 }
 async function start() {
   try { all = await ask('all'); } catch (e) { app.innerHTML = `<main class="card"><h1>The admin page didn’t open</h1><p>${esc(e.message)}</p><button class="main" type="button">Try again</button></main>`; $('button').onclick = start; return; }
@@ -78,16 +104,22 @@ async function start() {
 const count = n => { const e = $('.side nav em'); e.textContent = n || ''; e.title = n ? `${n} new` : ''; };
 
 // ---- where we are: #posts, #post/new, #post/<id> …
-let place = ''; async function show() {
+let tips = '', place = ''; async function show() {
   const to = location.hash.slice(1) || 'posts';
   if (to === place && open) return;
   if (!await leaveIt()) { history.replaceState(null, '', '#' + place); return; }
   open = null; place = to; $('.view').onclick = null; const [what, id] = to.split('/'); $('.tips').hidden = !!id;
+  $('.tips').innerHTML = tips + kept.all().filter(at => at !== to).map(at => `<p class="tip">${esc(called(at))} isn’t saved yet. <a href="#${esc(at)}">Go on with it</a></p>`).join('');
   $$('.side nav a').forEach(a => a.hash.startsWith('#' + what) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   scrollTo(0, 0);
   try {
     if (what === 'posts' || what === 'events') return list(what.slice(0, -1)); if (what === 'prayers') return await prayers();
-    if ((what === 'post' || what === 'event') && id) { const item = id === 'new' ? { kind: what, title: '', body: [], picture: '', words: '', day: what === 'post' ? today() : '', time: '', until_day: '', until_time: '', place: '', shown: false } : (await ask('item?id=' + encodeURIComponent(id))).item; if (place === to) write(item); return; }
+    await stillThere(to); if (place !== to) return;
+    if ((what === 'post' || what === 'event') && id) {
+      let item = { kind: what, title: '', body: [], picture: '', words: '', day: what === 'post' ? today() : '', time: '', until_day: '', until_time: '', place: '', shown: false };
+      if (id !== 'new') try { item = (await ask('item?id=' + encodeURIComponent(id))).item; } catch (e) { if (e.status !== 404 || !kept.get(to)) throw e; }       // (deleted by somebody else, but what was written last is still here: it becomes a new one)
+      if (place === to) write(item); return;
+    }
     if (Object.hasOwn(FORMS, what)) return FORMS[what]();
     location.hash = 'posts';
   } catch (e) { failed(e); if (e.status === 404) { all = await ask('all'); location.hash = what + 's'; } }
@@ -282,9 +314,9 @@ const onwards = f => f.addEventListener('keydown', k => {
 
 // ---- a post or an event
 function write(item) {
-  const e = item.kind === 'event', w = WORDS[item.kind]; let now = item, picture = item.picture;
+  const mine = kept.get(place), e = item.kind === 'event', w = WORDS[item.kind]; let now = item; if (mine) { now = { ...item, changed: mine.changed }; item = { ...item, ...mine.data }; } let picture = item.picture;
   $('.view').innerHTML = `<form class="editor" novalidate><div class="head"><a class="up" href="#${item.kind}s">${w.many}</a><h1 class="hide">${item.id ? 'Change this ' + w.one : w.add}</h1></div>
-<div class="columns"><div class="left"><label class="title"><span class="hide">Title</span><textarea name="title" rows="1" maxlength="160" placeholder="${e ? 'What is it called?' : 'Title'}">${esc(item.title)}</textarea></label>${writer(e ? 'What is it about? Who can come? What should people bring?' : 'Write here …')}</div>
+${mine ? cameBack(mine) : ''}<div class="columns"><div class="left"><label class="title"><span class="hide">Title</span><textarea name="title" rows="1" maxlength="160" placeholder="${e ? 'What is it called?' : 'Title'}">${esc(item.title)}</textarea></label>${writer(e ? 'What is it about? Who can come? What should people bring?' : 'Write here …')}</div>
 <div class="right">
 <fieldset class="save"><p class="state"></p><p class="buttons"></p><p class="links"></p></fieldset>
 ${e ? `<fieldset><legend>When and where</legend><label>Day<input type="date" name="day" value="${item.day}" min="2000-01-01" max="2099-12-31"></label><div class="pair"><label>Starts<input type="time" name="time" value="${item.time}"></label><label>Ends<input type="time" name="until_time" value="${item.until_time}"></label></div><label>Last day, if it takes more than one<input type="date" name="until_day" value="${item.until_day}" min="2000-01-01" max="2099-12-31"></label><p class="small sum" aria-live="polite"></p><label>Where<input name="place" maxlength="200" value="${esc(item.place)}" placeholder="The place, or the address"></label></fieldset>` : `<fieldset><legend>Date</legend><label><span class="hide">Date</span><input type="date" name="day" value="${item.day}" min="2000-01-01" max="2099-12-31"></label><p class="small sum" aria-live="polite"></p></fieldset>`}
@@ -294,7 +326,7 @@ ${e ? `<fieldset><legend>When and where</legend><label>Day<input type="date" nam
   const grow = () => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }; t.addEventListener('input', () => { if (/\n/.test(t.value)) t.value = t.value.replace(/\n+/g, ' '); grow(); }); onwards(f); grow(); document.fonts?.ready.then(grow);
   const days = () => ({ day: f.day.value, ...(e ? { time: f.time.value, until_time: f.until_time.value, until_day: f.until_day.value, place: f.place.value.trim() } : {}) });
   const data = () => ({ title: f.title.value.trim(), body: blocks(), picture, words: f.words.value.trim(), ...days() });
-  let saved = JSON.stringify(data()); open = { unsaved: () => JSON.stringify(data()) !== saved };
+  let saved = mine ? '' : JSON.stringify(data()); open = { unsaved: () => JSON.stringify(data()) !== saved, text: () => ({ data: data(), changed: now.changed }) }; throwAway(f);
   const sum = () => { const d = days(); $('.sum', f).textContent = !isDay(d.day) ? '' : e ? when(d, today()) + '.' + ((d.until_day || d.day) < today() ? ` This is in the past. It’s deleted by itself on ${dayWords(leaves(d), today())}.` : '') : d.day > today() ? `It appears on the website on ${dayWords(d.day, today())}.` : ''; };
   const shot = () => { $('.shot', f).innerHTML = picture ? `<img src="/pictures/${picture}" alt="">` : ''; $('.choose', f).textContent = picture ? 'Choose another' : 'Choose a picture'; $('.remove', f).hidden = $('.alt', f).hidden = !picture; };
   const look = () => {
@@ -310,12 +342,12 @@ ${e ? `<fieldset><legend>When and where</legend><label>Day<input type="date" nam
     const d = data(), was = JSON.stringify(d);
     try {
       if (!d.title) { t.focus(); throw new Problem('Give it a title first.'); } if (!isDay(d.day)) { f.day.focus(); throw new Problem(e ? 'Fill in the day first.' : 'Fill in the date first.'); }
-      const r = await ask('item', { method: 'POST', data: { ...d, id: now.id || '', kind: now.kind, shown, changed: now.changed, force } }); now = r.item; saved = was;
+      const r = await ask('item', { method: 'POST', data: { ...d, id: now.id || '', kind: now.kind, shown, changed: now.changed, force } }); now = r.item; saved = was; kept.drop(place); $('.back', f)?.remove();
       const { body, picture: p, words, first, made, starts, ...short } = now, i = all.items.findIndex(x => x.id === now.id); if (i < 0) all.items.push(short); else all.items[i] = short; all.items.sort((a, b) => (b.day + b.time).localeCompare(a.day + a.time) || b.changed - a.changed);
       if (place !== `${now.kind}/${now.id}`) { place = `${now.kind}/${now.id}`; history.replaceState(null, '', '#' + place); }
       const site = `${base()}/${now.kind}s/${now.slug}`, live = now.shown && (e || now.day <= today()); note(said, false, live ? `<a href="${site}" target="_blank" rel="noopener">See it</a>` : '');
     } catch (x) {
-      if (x.status === 409) { const c = x.more.item, a = await question('<h2>Somebody else changed this</h2><p>It was saved from another phone or computer while you had it open here. Which one should stay?</p>', [['mine', 'Mine', 'main'], ['theirs', 'Theirs'], ['', 'Decide later']]); busy = false; if (a === 'mine') return save(shown, said, true); if (a === 'theirs') { open = null; return write(c); } }
+      if (x.status === 409) { const c = x.more.item, a = await question('<h2>Somebody else changed this</h2><p>It was saved from another phone or computer while you had it open here. Which one should stay?</p>', [['mine', 'Mine', 'main'], ['theirs', 'Theirs'], ['', 'Decide later']]); busy = false; if (a === 'mine') return save(shown, said, true); if (a === 'theirs') { open = null; kept.drop(place); return write(c); } }
       else failed(x);
     }
     busy = false; if (f.isConnected) look();
@@ -325,7 +357,7 @@ ${e ? `<fieldset><legend>When and where</legend><label>Day<input type="date" nam
   $('.choose', f).onclick = () => pick(async file => { const p = await upload(file); if (p) { picture = p.id; shot(); } }); $('.remove', f).onclick = () => { picture = ''; f.words.value = ''; shot(); };
   $('.delete button', f).onclick = async () => {
     if (await question(`<h2>Delete “${esc(now.title)}”?</h2><p>It’s gone for good, and you can’t get it back.${now.shown ? ' If you only want to hide it, take it off the website instead.' : ''}</p>`, [['', 'Keep it', 'main'], ['delete', 'Delete it', 'red']]) !== 'delete') return;
-    try { await ask('item?id=' + now.id, { method: 'DELETE' }); all.items = all.items.filter(x => x.id !== now.id); open = null; note('Deleted.'); location.hash = now.kind + 's'; } catch (x) { failed(x); }
+    try { await ask('item?id=' + now.id, { method: 'DELETE' }); all.items = all.items.filter(x => x.id !== now.id); open = null; kept.drop(place); note('Deleted.'); location.hash = now.kind + 's'; } catch (x) { failed(x); }
   };
   sum(); shot(); look(); if (!item.id && matchMedia('(min-width:861px)').matches) t.focus();
 }
@@ -333,31 +365,31 @@ ${e ? `<fieldset><legend>When and where</legend><label>Day<input type="date" nam
 // ---- Contact us, Join us and the setup
 const FORMS = { contact, join, setup };
 function pageForm(name, title, inside, data) {
-  let page = all.pages[name]; const there = name === 'setup' ? base() || '/' : `${base()}/${name}`;
-  $('.view').innerHTML = `<form class="editor single" novalidate><div class="head"><h1>${title}</h1><span class="right-links"><a href="${there}" target="_blank" rel="noopener">See it on the website</a><button class="main">Save changes</button></span></div>${inside}${name === 'join' ? '' : '<p class="last"><button class="main">Save changes</button></p>'}</form>`;
-  const f = $('.editor'), read = data(f, page); let saved = JSON.stringify(read()); open = { unsaved: () => JSON.stringify(read()) !== saved }; document.title = title + ' – Admin';
+  const mine = kept.get(name); let page = all.pages[name]; const there = name === 'setup' ? base() || '/' : `${base()}/${name}`;
+  $('.view').innerHTML = `<form class="editor single" novalidate><div class="head"><h1>${title}</h1><span class="right-links"><a href="${there}" target="_blank" rel="noopener">See it on the website</a><button class="main">Save changes</button></span></div>${mine ? cameBack(mine) : ''}${inside}${name === 'join' ? '' : '<p class="last"><button class="main">Save changes</button></p>'}</form>`;
+  const f = $('.editor'), read = data(f, page); let saved = mine ? '' : JSON.stringify(read()), changed = mine ? mine.changed : page.changed || 0; open = { unsaved: () => JSON.stringify(read()) !== saved, text: () => ({ data: read(), changed }) }; throwAway(f); document.title = title + ' – Admin';
   const save = async (force = false) => {
     const b = $$('button.main', f), busy = on => b.forEach(x => x.disabled = on), d = read(), was = JSON.stringify(d); busy(true);
-    try { const r = await ask('page', { method: 'POST', data: { name, data: d, changed: page.changed || 0, force } }); page = all.pages[name] = r.page; if (r.join) all.pages.join = r.join; saved = was; $('.start', f)?.remove(); note('Saved.', false, `<a href="${there}" target="_blank" rel="noopener">See it</a>`); }
-    catch (x) { if (x.status === 409) { const a = await question('<h2>Somebody else changed this page</h2><p>It was saved from another phone or computer while you had it open here. Which one should stay?</p>', [['mine', 'Mine', 'main'], ['theirs', 'Theirs'], ['', 'Decide later']]); if (a === 'mine') { busy(false); return save(true); } if (a === 'theirs') { all = await ask('all'); open = null; return FORMS[name](); } } else failed(x); }
+    try { const r = await ask('page', { method: 'POST', data: { name, data: d, changed, force } }); page = all.pages[name] = r.page; changed = page.changed || 0; if (r.join) all.pages.join = r.join; saved = was; kept.drop(name); $('.back', f)?.remove(); $('.start', f)?.remove(); note('Saved.', false, `<a href="${there}" target="_blank" rel="noopener">See it</a>`); }
+    catch (x) { if (x.status === 409) { const a = await question('<h2>Somebody else changed this page</h2><p>It was saved from another phone or computer while you had it open here. Which one should stay?</p>', [['mine', 'Mine', 'main'], ['theirs', 'Theirs'], ['', 'Decide later']]); if (a === 'mine') { busy(false); return save(true); } if (a === 'theirs') { all = await ask('all'); open = null; kept.drop(name); return FORMS[name](); } } else failed(x); }
     busy(false);
   };
   f.addEventListener('submit', e => { e.preventDefault(); save(); }); onwards(f);
 }
 function contact() {
-  const c = all.pages.contact, field = (n, l, o = '') => `<label>${l}<input name="${n}" value="${esc(c[n] || '')}" ${o}></label>`;
+  const c = { ...all.pages.contact, ...kept.get('contact')?.data }, field = (n, l, o = '') => `<label>${l}<input name="${n}" value="${esc(c[n] || '')}" ${o}></label>`;
   pageForm('contact', 'Contact us', `<p class="lead-in">What you leave empty isn’t shown. Everybody can read this page, so use the church’s own number and address, not somebody’s private ones.</p>
 <fieldset><legend>Contact person</legend><div class="pair">${field('pastor', 'Name', 'maxlength="120"')}${field('phone', 'Phone', 'type="tel" maxlength="40"')}</div><div class="pair">${field('email', 'E-mail', 'type="email" maxlength="160" autocapitalize="none"')}${field('facebook', 'Facebook page', 'maxlength="400" placeholder="facebook.com/…" autocapitalize="none"')}</div></fieldset>
 <fieldset><legend>Where we meet on Sunday</legend>${field('address', 'Address', 'maxlength="200" placeholder="Street and number, suburb"')}<label>How to find it: parking, the bus, which door<textarea name="note" rows="3" maxlength="600">${esc(c.note || '')}</textarea></label></fieldset>
 <fieldset class="long"><legend>More, if you like</legend>${writer('For example, when somebody is in the office.')}</fieldset>`, f => { const body = text(f, c.body || []); return () => ({ ...Object.fromEntries(['pastor', 'phone', 'email', 'facebook', 'address', 'note'].map(k => [k, f[k].value.trim()])), body: body() }); });
 }
 function join() {
-  const p = all.pages.join;
+  const p = { ...all.pages.join, ...kept.get('join')?.data };
   pageForm('join', 'Join us', `${p.start ? '<p class="lead-in start">This is a first text, to start with. Check that it’s right, and change whatever you like.</p>' : ''}<fieldset class="long"><legend class="hide">The text</legend>${writer('How can somebody join us?')}</fieldset>`, f => { const body = text(f, p.body || []); return () => ({ body: body() }); });
 }
 // Everything on the front page that isn't a post, an event or Contact us
 function setup() {
-  const s = all.pages.setup, address = all.pages.contact.address, v = x => esc(x ?? '');
+  const s = { ...all.pages.setup, ...kept.get('setup')?.data }, address = all.pages.contact.address, v = x => esc(x ?? '');
   const X = what => `<button type="button" class="x" aria-label="Remove ${what}" title="Remove"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
   const meeting = (m, own) => `<div class="meeting"><label><span>Day</span><select data-is="day">${DAYS.map(d => `<option${d === m.day ? ' selected' : ''}>${d}</option>`).join('')}</select></label><label><span>Time</span><input data-is="time" type="time" value="${v(m.time)}"></label><label class="wide"><span>What</span><input data-is="name" maxlength="80" value="${v(m.name)}" placeholder="What it is"></label><label class="wide"><span>For whom</span><input data-is="who" maxlength="120" value="${v(m.who)}" placeholder="For whom, if you like"></label>${own ? '' : X('this meeting')}</div>`;
   const question = q => `<div class="question"><label><span>Question</span><input maxlength="160" value="${v(q.q)}" placeholder="The question"></label>${X('this question')}<label class="wide"><span>Answer</span><textarea rows="2" maxlength="1000" placeholder="The answer">${v(q.a)}</textarea></label></div>`;

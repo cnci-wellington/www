@@ -35,6 +35,7 @@ After eight wrong tries, a connection has to wait a quarter of an hour.
 | **Setup** | The rest of the front page: the title and the two lines on the big picture, "Every week" with the time of the service, the words under "Join us", the questions of "Your first Sunday", and the words on the page for prayer requests |
 
 **Publish** puts it on the website at once. **Save as a draft** keeps it for later: only whoever is signed in can see it.
+If a phone closes the page while somebody is writing, the text is back when that page is opened again on the same phone. **Sign out** clears it.
 Pictures are made smaller by themselves. Ask the people in a photo first, and the parents of children.
 
 ### Prayer requests are private

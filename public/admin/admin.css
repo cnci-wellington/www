@@ -38,6 +38,7 @@
 
 .work{padding:34px clamp(20px,3.4vw,52px) 60px;max-width:1240px}
 .tip{background:#fff7df;border:1px solid #ecd48f;padding:11px 16px;border-radius:4px;margin-bottom:14px;font-size:17px}
+.tip.back{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 18px}
 .tips:not(:empty){margin-bottom:26px}
 .head{display:flex;align-items:center;justify-content:space-between;gap:16px 24px;flex-wrap:wrap;margin-bottom:22px}
 .head h1{font-size:40px}

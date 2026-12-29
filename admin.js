@@ -56,7 +56,7 @@ export async function admin(request, env, ctx, details) {
   if (!api) {
     const item = until ? await store.byId(db, path.slice(12)) : null;
     if (!item) return new Response(null, { status: 302, headers: { Location: '/admin', ...COMMON } });
-    const s = { origin: url.origin, base: details.ready ? '' : '/draft', path: '/' + item.kind + 's/' + item.slug, details, now: new Date(), today: here().day, pages: await store.pages(db) };
+    const h = here(), s = { origin: url.origin, base: details.ready ? '' : '/draft', path: '/' + item.kind + 's/' + item.slug, details, now: new Date(), today: h.day, at: h.day + 'T' + h.time, look: true, pages: await store.pages(db) };
     const page = (item.kind === 'post' ? pages.post(s, item, []) : pages.event(s, item)).replace('<body>', '<body><p class="only-you">Only you can see this. Visitors see it when you publish it.</p>');
     return new Response(page, { headers: { ...pages.headers(false), ...COMMON } });
   }
@@ -91,6 +91,7 @@ export async function admin(request, env, ctx, details) {
       if (x.id && !old) return no(404, 'This was deleted in the meantime. Copy your text, and put it in a new one.');
       if (old && old.kind !== x.kind) throw new Wrong(400, 'That didn’t arrive complete. Try again.');
       if (old && !o.force && o.changed !== old.changed) return no(409, 'Somebody else changed this while you had it open.', { item: old });
+      Object.assign(x, registration(o, old));
       const item = await store.save(db, x); ctx.waitUntil(store.tidy(db).catch(e => console.error('Tidying:', e?.message)));
       return json({ item }, 200, fresh);
     }
@@ -105,6 +106,9 @@ export async function admin(request, env, ctx, details) {
     if (what === 'prayers' && request.method === 'GET') { ctx.waitUntil(store.expire(db).catch(e => console.error('What is too old:', e?.message))); return json({ prayers: await store.prayers(db) }, 200, fresh); }
     if (what === 'prayer' && request.method === 'POST') { const o = await body(1000); await store.prayedFor(db, String(o.id ?? ''), o.done === true); return json({ prayers: await store.newPrayers(db) }, 200, fresh); }
     if (what === 'prayer' && request.method === 'DELETE') { await store.removePrayer(db, url.searchParams.get('id') || ''); return json({ prayers: await store.newPrayers(db) }, 200, fresh); }
+    // Who has registered for the events. (The events come with it, so that everybody has a place)
+    if (what === 'signups' && request.method === 'GET') { await store.expire(db).catch(e => console.error('What is too old:', e?.message)); return json({ signups: await store.signups(db), items: await store.list(db) }, 200, fresh); }
+    if (what === 'signup' && request.method === 'DELETE') { await store.removeSignup(db, url.searchParams.get('id') || ''); return json({ ok: true }, 200, fresh); }
     if (what === 'picture' && request.method === 'POST') {
       if (+request.headers.get('Content-Length') > 1400000) return no(413, 'This picture is too big.');
       const b = new Uint8Array(await request.arrayBuffer()); if (b.length > 1400000) return no(413, 'This picture is too big.');
@@ -149,6 +153,14 @@ function check(o) {
     if (leaves(x) <= here().day) throw new Wrong(400, 'This was over more than a month ago, and an event is deleted one month after it’s over. Check the day.');
   }
   return x;
+}
+// How people register for an event: not at all, with the form on this website, or on another website
+function registration(o, old) {
+  if (o.kind !== 'event') return { register: '', link: '' };
+  if (o.register === undefined) return { register: old?.register || '', link: old?.link || '' };       // (a window that was opened before the website had this doesn't know about it: then it stays as it was)
+  const register = ['form', 'link'].includes(o.register) ? o.register : '', typed = line(o.link, 3000), a = typed.length > 2000 ? '' : address(typed, 2000), link = /^https?:/i.test(a) ? a : '';
+  if (register === 'link' && !link) throw new Wrong(400, typed ? 'The link for the registration isn’t right. It looks like https://forms.gle/…' : 'Paste the link for the registration first.');
+  return { register, link };
 }
 function checkSetup(o, start, address, old) {
   const list = v => Array.isArray(v) ? v.slice(0, 40).map(x => x || {}) : [];

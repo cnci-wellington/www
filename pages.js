@@ -73,7 +73,8 @@ const first = (i, n) => i.intro ? `<p>${T(short(i.intro, n))}</p>` : '';
 const lead = (s, p) => `<article class="lead">${p.picture ? link2(s, p, `<img src="/pictures/${T(p.picture)}"${sizes(T(p.picture), 0, '(max-width:860px) 100vw, 640px')} alt="" loading="lazy">`) : ''}<h3><a href="${address(s, p)}">${T(p.title)}</a></h3><p class="when">${dated(p.day)}</p>${first(p, 210)}</article>`;
 const row = (s, p, h = 'h3') => `<article class="post${p.picture ? '' : ' plain'}">${p.picture ? link2(s, p, small(p)) : ''}<div><${h}><a href="${address(s, p)}">${T(p.title)}</a></${h}><p class="when">${dated(p.day)}</p>${first(p, 150)}</div></article>`;
 const tile = (d, extra = '') => { const p = parts(d); return `<p class="num" aria-hidden="true">${p.date}<span>${p.month}${extra}</span></p>`; };
-const event = (s, e, h = 'h3', long = false) => `<article class="ev${long && e.picture ? ' wide' : ''}">${tile(e.day)}<div><${h}><a href="${address(s, e)}">${T(e.title)}</a></${h}><p>${T(e.until_day ? when(e, s.today) : parts(e.day).weekday + (e.time ? ', ' + hours(e) : ''))}</p>${e.place ? `<p class="when">${T(e.place)}</p>` : ''}${long ? first(e, 170) : ''}</div>${long && e.picture ? link2(s, e, small(e), 'side') : ''}</article>`;
+const MUST = '<p class="must">Registration required</p>';
+const event = (s, e, h = 'h3', long = false) => `<article class="ev${long && e.picture ? ' wide' : ''}">${tile(e.day)}<div><${h}><a href="${address(s, e)}">${T(e.title)}</a></${h}><p>${T(e.until_day ? when(e, s.today) : parts(e.day).weekday + (e.time ? ', ' + hours(e) : ''))}</p>${e.place ? `<p class="when">${T(e.place)}</p>` : ''}${e.register ? MUST : ''}${long ? first(e, 170) : ''}</div>${long && e.picture ? link2(s, e, small(e), 'side') : ''}</article>`;
 
 // The week, from Sunday to Saturday. The meetings that are at the same time stand together
 function week(x) {
@@ -144,11 +145,41 @@ export const post = (s, p, others) => page(s, {
   main: `<article class="in read"><h1>${T(p.title)}</h1><p class="when">${dated(p.day)}</p>${photo(p)}${p.body.length ? `<div class="text">${toHtml(p.body)}</div>` : ''}</article>
 ${others.length ? `<section class="in others"><h2>More posts</h2><div>${others.map(o => `<article><h3><a href="${address(s, o)}">${T(o.title)}</a></h3><p class="when">${dated(o.day)}</p></article>`).join('')}</div></section>` : ''}`
 });
-function eventPage(s, e) {
-  const over = (e.until_day || e.day) < s.today, w = parts(e.day).weekday;
+// The two forms, for a registration and for a prayer request. x: what was typed, wrong: what isn't right yet. That field is marked, and the cursor stands in it
+const STAR = ' <i>*</i>', FREE = ' <span>(optional)</span>';
+function fields(x, wrong) {
+  const bad = k => wrong?.field === k ? ' aria-invalid="true" aria-describedby="wrong" autofocus' : '';
+  return { bad, field: (k, label, more) => `<label>${label}<input name="${k}" value="${T(x[k] || '')}" ${more}${bad(k)}></label>`, say: wrong ? `<p class="wrong" id="wrong" role="alert">${T(wrong.say)}</p>` : '' };
+}
+const NAME_FIELD = 'required maxlength="120" autocomplete="name"', EMAIL_FIELD = 'type="email" maxlength="160" autocomplete="email"', PHONE_FIELD = 'type="tel" maxlength="40" autocomplete="tel"';
+// (a field that nobody sees, for programs that fill in everything, and when the page was made)
+const trap = at => `<p class="trap" aria-hidden="true"><label>Leave this empty<input name="leave_empty" tabindex="-1" autocomplete="off"></label></p><input type="hidden" name="at" value="${Number(at) || 0}">`;
+
+// Whether somebody can register now: until the event is over
+export const registers = (s, e) => e.register && e.ends >= s.at ? e.register : '';
+// sent: somebody has registered. closed: too late. wrong: what isn't right yet, with everything that was typed; then the form is all there is, so that it's in sight
+function eventPage(s, e, { sent = false, closed = false, wrong = null, x = {}, at = Date.now() } = {}) {
+  const over = (e.until_day || e.day) < s.today, how = registers(s, e), here = address(s, e), h = wrong ? 'h1' : 'h2', { field, say } = fields(x, wrong);
+  if (sent) return page(s, {
+    title: e.title, description: e.title, top: band(s),
+    main: `<div class="in read thanks"><h1 class="big">Thank you. You’re registered for ${T(e.title)}.</h1><p class="at">${T(when(e, s.today))}</p>${e.place ? `<p class="at">${T(e.place)}</p>` : ''}
+<p class="back"><a class="btn" href="${here}#register">Register somebody else</a></p><p class="back"><a href="${s.base}/events">All events</a></p></div>`
+  });
+  const sign = over ? '<p class="when">This event is over.</p>' : !e.register ? '' : !how ? '<p class="when">Registration is closed.</p>' : `${MUST}<p class="go"><a class="btn" href="${how === 'link' ? T(e.link) : '#register'}">Register</a></p>${how === 'link' ? `<p class="leads">This takes you to ${T(new URL(e.link).hostname.replace(/^www\./, ''))}</p>` : ''}`;
+  const form = how !== 'form' ? '' : `<form class="send" id="register" method="post" action="${here}">
+<${h}>Register for ${T(e.title)}</${h}>${say}<p class="small">Please fill in the field with a <i>*</i>.</p>
+${field('name', 'Name' + STAR, NAME_FIELD)}
+${field('phone', 'Contact number' + FREE, PHONE_FIELD)}
+${field('email', 'E-mail' + FREE, EMAIL_FIELD)}
+${field('address', 'Address' + FREE, 'maxlength="200" autocomplete="street-address"')}
+${trap(at)}
+<button class="btn"${s.look ? ' disabled' : ''}>Register</button>
+<p class="small last">Only the church can see this. It’s deleted one month after the event.</p>
+</form>`;
+  if (wrong) return page(s, { title: e.title, description: e.title, top: band(s), main: `<div class="in read event">${form}<p class="back"><a href="${here}">See the event again</a></p></div>` });
   return page(s, {
     title: e.title, description: [when(e, s.today), e.place, plain(e.body, 130)].filter(Boolean).join('. '), picture: e.picture, type: 'article', top: band(s),
-    main: `<article class="in read event">${tile(e.day)}<div class="about"><h1>${T(e.title)}</h1><p class="at">${T(when(e, s.today))}</p>${e.place ? `<p class="at">${T(e.place)} <a class="map" href="${T(map(e.place))}">Map</a></p>` : ''}${over ? '<p class="when">This event is over.</p>' : ''}</div>${photo(e)}${e.body.length ? `<div class="text">${toHtml(e.body)}</div>` : ''}<p class="back"><a href="${s.base}/events">All events</a></p></article>`
+    main: `<article class="in read event">${tile(e.day)}<div class="about"><h1>${T(e.title)}</h1><p class="at">${T(when(e, s.today))}</p>${e.place ? `<p class="at">${T(e.place)} <a class="map" href="${T(map(e.place))}">Map</a></p>` : ''}${closed ? '<p class="must" role="alert">That didn’t arrive: this form is closed now.</p>' : ''}${sign}</div>${photo(e)}${e.body.length ? `<div class="text">${toHtml(e.body)}</div>` : ''}${form}<p class="back"><a href="${s.base}/events">All events</a></p></article>`
   });
 }
 export { eventPage as event };
@@ -161,22 +192,21 @@ export function contact(s) {
 }
 // The form for a prayer request. sent: it has arrived. wrong: what isn't right yet, with everything that was typed
 export function prayer(s, { sent = false, wrong = null, x = {}, at = Date.now() } = {}) {
-  const p = set(s).prayer, bad = k => wrong?.field === k ? ' aria-invalid="true" aria-describedby="wrong" autofocus' : '';
-  const field = (k, label, more) => `<label>${label}<input name="${k}" value="${T(x[k] || '')}" ${more}${bad(k)}></label>`, star = ' <i>*</i>', free = ' <span>(optional)</span>';
+  const p = set(s).prayer, { field, bad, say } = fields(x, wrong);
   return page(s, {
     title: 'Prayer request', description: `Send ${LONG}, Wellington, a prayer request.`, top: band(s, 'Prayer request'),
     main: sent ? `<div class="in read"><p class="big">Thank you. Your prayer request has arrived, and we’ll pray for you.</p><p class="back"><a class="btn" href="${s.base}/">Go to the front page</a></p></div>` : `<div class="in read prayer">
 ${p.verse ? `<blockquote><p>${broken(p.verse)}</p>${p.from ? `<cite>${T(p.from)}</cite>` : ''}</blockquote>` : ''}
 <form class="send" method="post" action="${s.base}/prayer">
-${wrong ? `<p class="wrong" id="wrong" role="alert">${T(wrong.say)}</p>` : ''}<p class="small">Please fill in the fields with a <i>*</i>.</p>
-${field('name', 'Name' + star, 'required maxlength="120" autocomplete="name"')}
-<label>Prayer request${star}<textarea name="words" rows="8" required maxlength="5000"${bad('words')}>${T(x.words || '')}</textarea></label>
+${say}<p class="small">Please fill in the fields with a <i>*</i>.</p>
+${field('name', 'Name' + STAR, NAME_FIELD)}
+<label>Prayer request${STAR}<textarea name="words" rows="8" required maxlength="5000"${bad('words')}>${T(x.words || '')}</textarea></label>
 <h2>Stay connected</h2>
 <p>Fill these in if you’d like us to contact you.</p>
-${field('email', 'E-mail' + free, 'type="email" maxlength="160" autocomplete="email"')}
-${field('phone', 'Phone' + free, 'type="tel" maxlength="40" autocomplete="tel"')}
-${field('address', 'Address' + free, 'maxlength="200"')}
-<p class="trap" aria-hidden="true"><label>Leave this empty<input name="leave_empty" tabindex="-1" autocomplete="off"></label></p><input type="hidden" name="at" value="${Number(at) || 0}">
+${field('email', 'E-mail' + FREE, EMAIL_FIELD)}
+${field('phone', 'Phone' + FREE, PHONE_FIELD)}
+${field('address', 'Address' + FREE, 'maxlength="200"')}
+${trap(at)}
 <button class="btn">Send</button>
 </form>
 ${p.under ? `<p class="under">${broken(p.under)}</p>` : ''}</div>`

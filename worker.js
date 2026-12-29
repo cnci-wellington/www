@@ -6,6 +6,7 @@ import * as store from './store.js';
 import * as pages from './pages.js';
 import { admin } from './admin.js';
 import { receive } from './prayer.js';
+import { register } from './register.js';
 import { here } from './public/js/dates.js';
 
 const { q } = store, PAGES = /^\/(posts|events|prayer|contact|join)(\/|$)/;
@@ -18,9 +19,10 @@ export default {
     const url = new URL(request.url);
     let path = url.pathname;
     if (path === '/admin' || path.startsWith('/admin/')) return admin(request, env, ctx, details);
-    const post = request.method === 'POST' && /^(\/draft)?\/prayer$/.test(path);                          // the only thing that visitors can send
+    const post = request.method === 'POST' && /^(\/draft)?\/(prayer|events\/[a-z0-9-]{1,90})$/.test(path);        // the only two things that visitors can send: a prayer request, and a registration for an event
     if (request.method !== 'GET' && request.method !== 'HEAD' && !post) return new Response('Only for reading.', { status: 405, headers: { Allow: 'GET, HEAD' } });
-    const answer = (html, status = 200) => new Response(request.method === 'HEAD' ? null : html, { status, headers: pages.headers(details.ready && status === 200, path === '/prayer') });
+    const answer = (html, status = 200, form = false) => new Response(request.method === 'HEAD' ? null : html, { status, headers: pages.headers(details.ready && status === 200, form) });
+    const sent = to => new Response(null, { status: 303, headers: { Location: to, 'Cache-Control': 'no-store' } });
     const go = to => new Response(null, { status: 302, headers: { Location: to, 'Cache-Control': 'no-cache' } });
     if (path.startsWith('/pictures/')) return picture(env, path.slice(10), request.method === 'HEAD');
     if (path !== '/' && path.endsWith('/')) return go((path.replace(/\/+$/, '') || '/').replace(/^\/+/, '/') + url.search);
@@ -33,10 +35,12 @@ export default {
     } else if (!details.ready) return path === '/' ? answer(pages.placeholder(url.origin)) : PAGES.test(path) ? go('/') : env.ASSETS.fetch(request);
 
     const now = new Date(), clock = here(now), today = clock.day, at = today + 'T' + clock.time;
-    const site = { origin: url.origin, base, path, details, now, today, pages: { contact: {}, join: {}, setup: {} } };
+    const site = { origin: url.origin, base, path, details, now, today, at, pages: { contact: {}, join: {}, setup: {} } };
     // If the database can't be reached, or is still empty, the website shows everything else
     const read = async (...asked) => {
-      if (env.DB) try { return await store.read(env.DB, asked); } catch (e) { if (!/no such table/i.test(e?.message)) console.error('The database:', e?.message); }
+      if (env.DB) try {
+        try { return await store.read(env.DB, asked); } catch (e) { if (!/no such column/i.test(e?.message)) throw e; await store.open(env); return await store.read(env.DB, asked); }       // (the database is older than the website: what is missing is added now)
+      } catch (e) { if (!/no such table/i.test(e?.message)) console.error('The database:', e?.message); }
       return asked.map(a => a.make([]));
     };
 
@@ -53,12 +57,18 @@ export default {
     if (path === '/contact' || path === '/join') { [site.pages] = await read(q.pages()); return answer(pages[path.slice(1)](site)); }
     if (path === '/prayer') {
       [site.pages] = await read(q.pages()); if (!pages.setup(details, site.pages.setup).prayer.show) return answer(pages.missing(site), 404);
-      if (!post) return answer(pages.prayer(site, { sent: url.searchParams.has('sent') }));
-      const r = await receive(request, env); return r.sent ? new Response(null, { status: 303, headers: { Location: base + '/prayer?sent', 'Cache-Control': 'no-store' } }) : answer(pages.prayer(site, r), r.status);
+      if (!post) return answer(pages.prayer(site, { sent: url.searchParams.has('sent') }), 200, true);
+      const r = await receive(request, env); return r.sent ? sent(base + '/prayer?sent') : answer(pages.prayer(site, r), r.status, true);
     }
     if ((m = path.match(/^\/(post|event)s\/([a-z0-9-]{1,90})$/))) {
       let item, posts; [site.pages, item, posts] = await read(q.pages(), q.one(m[1], m[2]), q.posts(today, m[1] === 'post' ? 4 : 0));
-      if (item && (item.kind === 'event' || item.day <= today)) return answer(item.kind === 'post' ? pages.post(site, item, posts.filter(p => p.id !== item.id).slice(0, 3)) : pages.event(site, item));
+      if (item?.kind === 'post' && item.day <= today) return answer(pages.post(site, item, posts.filter(p => p.id !== item.id).slice(0, 3)));
+      if (item?.kind === 'event') {
+        const form = pages.registers(site, item) === 'form';
+        if (!post) return answer(pages.event(site, item, { sent: form && url.searchParams.has('registered') }), 200, form);
+        if (!form) return answer(pages.event(site, item, { closed: true }), 409);
+        const r = await register(request, env, item); return r.sent ? sent(`${base}${path}?registered`) : answer(pages.event(site, item, r), r.status, true);
+      }
     }
     if (!m) [site.pages] = await read(q.pages());
     return answer(pages.missing(site), 404);

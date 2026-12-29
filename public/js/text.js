@@ -6,8 +6,8 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 export const PICTURE = /^[a-z0-9]{12,40}$/;
 
 // Only addresses that a visitor can follow: a web page, an e-mail address, a phone number, or a page of this website
-export function address(a) {
-  a = String(a ?? '').trim().slice(0, 600);
+export function address(a, most = 600) {
+  a = String(a ?? '').trim().slice(0, most);
   if (/^[^\s@/:]+@[^\s@/:]+\.[^\s@/:]+$/.test(a)) return 'mailto:' + a;
   if (/^(mailto:|tel:)[^\s<>"']+$/i.test(a)) return a;
   if (/^\/(?![/\\])[^\s<>"']*$/.test(a)) return a;

@@ -32,7 +32,8 @@ function question(html, buttons) {
     d.addEventListener('close', () => { done(d.returnValue); d.remove(); }); document.body.append(d); d.showModal(); d.input = $('input', d); (d.input || $('button', d)).focus(); question.last = d;
   });
 }
-const leaveIt = async () => { const go = !open?.unsaved() || await question('<h2>Your text isn’t saved yet</h2><p>If you leave now, the changes are gone.</p>', [['stay', 'Keep writing', 'main'], ['leave', 'Leave without saving']]) === 'leave'; if (go) kept.drop(place); return go; };
+// (whoever presses “Save” and goes on at once doesn't have to be asked: it's on its way. What comes of it is waited for)
+let saving = null; const leaveIt = async () => { await saving?.catch(() => { }); const go = !open?.unsaved() || await question('<h2>Your text isn’t saved yet</h2><p>If you leave now, the changes are gone.</p>', [['stay', 'Keep writing', 'main'], ['leave', 'Leave without saving']]) === 'leave'; if (go) kept.drop(place); return go; };
 addEventListener('beforeunload', e => { if (open?.unsaved()) e.preventDefault(); });
 
 // ---- a text that isn't saved yet is also kept on this phone or computer. A phone closes a page in the background when it needs the
@@ -86,7 +87,7 @@ let again = null; function signInAgain() {
 // ---- the frame: the menu on the left (on a phone, along the top)
 function frame() {
   app.innerHTML = `<header class="side"><p class="church"><img src="/img/logo-192.webp" width="40" height="40" alt=""><b>CNCI Wellington</b></p>
-<nav aria-label="Admin"><a href="#posts">Posts</a><a href="#events">Events</a><a href="#prayers">Prayer<span> requests</span><em></em></a><a href="#contact">Contact<span> us</span></a><a href="#join">Join<span> us</span></a><a href="#setup">Setup</a></nav>
+<nav aria-label="Admin"><a href="#posts">Posts</a><a href="#events">Events</a><a href="#registration"><span>Event </span>registration</a><a href="#prayers">Prayer<span> requests</span><em></em></a><a href="#contact">Contact<span> us</span></a><a href="#join">Join<span> us</span></a><a href="#setup">Setup</a></nav>
 <p class="foot-links"><a href="${base()}/" target="_blank" rel="noopener">See the website</a><button type="button" class="out">Sign out</button></p></header>
 <main class="work"><div class="tips"></div><div class="view"></div></main>`;
   $('.out').onclick = async () => {
@@ -113,7 +114,7 @@ let tips = '', place = ''; async function show() {
   $$('.side nav a').forEach(a => a.hash.startsWith('#' + what) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   scrollTo(0, 0);
   try {
-    if (what === 'posts' || what === 'events') return list(what.slice(0, -1)); if (what === 'prayers') return await prayers();
+    if (what === 'posts' || what === 'events') return list(what.slice(0, -1)); if (what === 'prayers') return await prayers(); if (what === 'registration') return await registration(id);
     await stillThere(to); if (place !== to) return;
     if ((what === 'post' || what === 'event') && id) {
       let item = { kind: what, title: '', body: [], picture: '', words: '', day: what === 'post' ? today() : '', time: '', until_day: '', until_time: '', place: '', shown: false };
@@ -135,11 +136,43 @@ function list(kind) {
   document.title = w.many + ' – Admin';
 }
 
-// ---- prayer requests. They come from the website and are only ever shown here
+// ---- what visitors have sent: who has registered for an event, and prayer requests. It is only ever shown here
+const dayOf = at => here(new Date(at)).day, moment = at => { const h = here(new Date(at)), t = today(); return `${h.day === t ? 'Today' : dayWords(h.day, t)}, ${clock(h.time)}`; }, exact = at => { const h = here(new Date(at)); return h.day + 'T' + h.time; };
+const mail = a => `<a href="mailto:${esc(a)}">${esc(a).replace('@', '@<wbr>')}</a>`, call = n => `<a href="tel:${esc(n.replace(/[^\d+]/g, ''))}">${esc(n)}</a>`;
+async function excel(name, columns, rows) {
+  const { xlsx } = await import('/admin/xlsx.js'), a = document.createElement('a'); a.href = URL.createObjectURL(xlsx(name, columns, rows)); a.download = `${name} ${today()}.xlsx`;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); note('Saved as an Excel file. It’s with your downloads.');
+}
+const people = n => n === 1 ? '1 person has' : `${n} people have`;
+
+// Everybody who used the form of an event: one table for each event, the next event first. (#registration/<id> goes to one of them)
+async function registration(id) {
+  const to = place, r = await ask('signups'); if (place !== to) return; let l = r.signups; all.items = r.items;
+  const t = today(), over = i => (i.until_day || i.day) < t, of = i => l.filter(p => p.item === i.id), none = '<span class="none">–</span>';
+  const row = p => `<tr data-id="${p.id}"><td>${esc(p.name)}</td><td>${p.phone ? call(p.phone) : none}</td><td>${p.email ? mail(p.email) : none}</td><td>${esc(p.address) || none}</td><td class="at">${moment(p.at)}</td><td><button type="button" class="x" title="Delete" aria-label="Delete ${esc(p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></td></tr>`;
+  const table = i => { const a = of(i), done = over(i); return `<section class="of" id="of-${i.id}"><div><h2><a href="#event/${i.id}">${esc(i.title)}</a></h2><p>${esc(when(i, t))}${!done ? '' : a.length ? `. It’s over: this list is deleted on ${dayWords(leaves(i), t)}` : '. It’s over'}</p>${a.length ? `<b>${a.length} registered</b>` : ''}</div>
+${a.length ? `<table class="people"><thead><tr><th>Name</th><th>Contact number</th><th>E-mail</th><th>Address</th><th>Registered</th><th><span class="hide">Delete</span></th></tr></thead><tbody>${a.map(row).join('')}</tbody></table>` : `<p class="nobody">${done ? 'Nobody registered.' : i.shown ? 'Nobody has registered yet.' : 'This event is a draft. People can register when it’s on the website.'}</p>`}</section>`; };
+  const draw = () => {
+    const e = all.items.filter(i => i.kind === 'event' && (i.register === 'form' || of(i).length)), events = [...e.filter(i => !over(i)).reverse(), ...e.filter(over)];
+    $('.view').innerHTML = `<div class="head"><h1>Event registration</h1>${l.length ? '<button type="button" class="excel">Save as an Excel file</button>' : ''}</div><p class="lead-in">Only whoever is signed in here can see this. The list of an event is deleted together with the event, one month after it’s over.${l.length ? ' An Excel file that you save isn’t: delete it yourself when you no longer need it.' : ''}</p>
+${events.length ? events.map(table).join('') : '<p class="empty">No event has a form yet. Open an <a href="#events">event</a>, tick “Registration required”, and choose “Form”. Everybody who registers then appears here.</p>'}`;
+    return events;
+  };
+  let events = draw(); document.title = 'Event registration – Admin'; if (id) document.getElementById('of-' + id)?.scrollIntoView();
+  $('.view').onclick = async x => {
+    const b = x.target.closest('button'), tr = b?.closest('tr'), p = tr && l.find(p => p.id === tr.dataset.id); if (!b || place !== to) return;
+    try {
+      if (b.matches('.excel')) return await excel('Event registration', [['Event', 30], ['Day', 15, 'date'], ['Name', 26], ['Contact number', 19], ['E-mail', 30], ['Address', 36], ['Registered', 23, 'date']], events.flatMap(i => of(i).reverse().map(p => [i.title, i.day, p.name, p.phone, p.email, p.address, exact(p.at)])));
+      if (!p || await question(`<h2>Delete ${esc(p.name)} from this list?</h2><p>It’s gone for good, and you can’t get it back.</p>`, [['', 'Keep it', 'main'], ['delete', 'Delete it', 'red']]) !== 'delete') return;
+      const n = $$('.people tr[data-id]').indexOf(tr); await ask('signup?id=' + p.id, { method: 'DELETE' }); l = l.filter(x => x !== p); note('Deleted.'); events = draw(); ($$('.people .x')[Math.min(n, l.length - 1)] || $('.view a'))?.focus();
+    } catch (e) { failed(e); }
+  };
+}
+
 async function prayers() {
-  let l = (await ask('prayers')).prayers; if (place !== 'prayers') return; const t = today(), day = at => here(new Date(at)).day, moment = at => { const h = here(new Date(at)); return `${h.day === t ? 'Today' : dayWords(h.day, t)}, ${clock(h.time)}`; };
-  const card = p => `<li data-id="${p.id}"><h3>${esc(p.name)}</h3><p class="when">${moment(p.at)}</p><p class="words">${esc(p.words)}</p>${p.email || p.phone || p.address ? `<p class="can">${[p.email && `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`, p.phone && `<a href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">${esc(p.phone)}</a>`, p.address && esc(p.address)].filter(Boolean).map(x => `<span>${x}</span>`).join('')}</p>` : ''}
-<p class="buttons"><button type="button" class="prayed">${p.done ? 'Back to “New”' : 'Mark as prayed for'}</button><button type="button" class="red">Delete</button><span class="small">Is deleted by itself on ${dayWords(day(p.until), t)}</span></p></li>`;
+  let l = (await ask('prayers')).prayers; if (place !== 'prayers') return; const t = today();
+  const card = p => `<li data-id="${p.id}"><h3>${esc(p.name)}</h3><p class="when">${moment(p.at)}</p><p class="words">${esc(p.words)}</p>${p.email || p.phone || p.address ? `<p class="can">${[p.email && mail(p.email), p.phone && call(p.phone), p.address && esc(p.address)].filter(Boolean).map(x => `<span>${x}</span>`).join('')}</p>` : ''}
+<p class="buttons"><button type="button" class="prayed">${p.done ? 'Back to “New”' : 'Mark as prayed for'}</button><button type="button" class="red">Delete</button><span class="small">Is deleted by itself on ${dayWords(dayOf(p.until), t)}</span></p></li>`;
   const draw = () => {
     const a = l.filter(p => !p.done), b = l.filter(p => p.done), part = (h, l) => l.length ? `<h2>${h}</h2><ul class="prayers">${l.map(card).join('')}</ul>` : '';
     $('.view').innerHTML = `<div class="head"><h1>Prayer requests</h1>${l.length ? '<button type="button" class="excel">Save as an Excel file</button>' : ''}</div><p class="lead-in">Only whoever is signed in here can see them. Each one is deleted by itself after four weeks.${l.length ? ' An Excel file that you save isn’t: delete it yourself when you no longer need it.' : ''}</p>
@@ -149,18 +182,13 @@ ${l.length ? part('New', a) + part('Prayed for', b) : `<p class="empty">There ar
   $('.view').onclick = async e => {
     const b = e.target.closest('button'), li = b?.closest('li'), p = li && l.find(p => p.id === li.dataset.id); if (!b || place !== 'prayers') return;
     try {
-      if (b.matches('.excel')) return await excel(l, day);
+      if (b.matches('.excel')) return await excel('Prayer requests', [['Received', 23, 'date'], ['Name', 24], ['Prayer request', 72], ['E-mail', 28], ['Phone', 17], ['Address', 30], ['Prayed for', 12], ['Deleted from the website on', 27, 'date']], l.map(p => [exact(p.at), p.name, p.words, p.email, p.phone, p.address, p.done ? 'Yes' : 'No', dayOf(p.until)]));
       if (!p) return; const i = $$('.prayers li').indexOf(li);
       if (b.matches('.prayed')) { count((await ask('prayer', { method: 'POST', data: { id: p.id, done: !p.done } })).prayers); p.done = !p.done; }
       else { if (await question(`<h2>Delete the request from ${esc(p.name)}?</h2><p>It’s gone for good, and you can’t get it back.</p>`, [['', 'Keep it', 'main'], ['delete', 'Delete it', 'red']]) !== 'delete') return; count((await ask('prayer?id=' + p.id, { method: 'DELETE' })).prayers); l = l.filter(x => x !== p); note('Deleted.'); }
       draw(); ($$('.prayers .prayed')[Math.min(i, l.length - 1)] || $('.view a'))?.focus();
     } catch (x) { failed(x); }
   };
-}
-async function excel(l, day) {
-  const { xlsx } = await import('/admin/xlsx.js'), h = at => { const x = here(new Date(at)); return x.day + 'T' + x.time; };
-  const file = xlsx('Prayer requests', [['Received', 23, 'date'], ['Name', 24], ['Prayer request', 72], ['E-mail', 28], ['Phone', 17], ['Address', 30], ['Prayed for', 12], ['Deleted from the website on', 27, 'date']], l.map(p => [h(p.at), p.name, p.words, p.email, p.phone, p.address, p.done ? 'Yes' : 'No', day(p.until)]));
-  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = `Prayer requests ${today()}.xlsx`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); note('Saved as an Excel file. It’s with your downloads.');
 }
 
 // ---- the text: typed here as on the page, kept as blocks (js/text.js)
@@ -313,50 +341,60 @@ const onwards = f => f.addEventListener('keydown', k => {
 });
 
 // ---- a post or an event
+// Registration for an event: a tick, and then the website's own form or the address of another website
+const REGISTER = [['form', 'Form', 'Visitors fill in a form on this website'], ['link', 'Link', '“Register” takes them to another website']];
+const registerBox = i => `<fieldset class="register"><legend>Registration</legend><label class="tick"><input type="checkbox" name="register"${i.register ? ' checked' : ''}>Registration required</label>
+<div class="if-register"><div class="choice" role="radiogroup" aria-label="How people register">${REGISTER.map(([v, w, more]) => `<label><input type="radio" name="how" value="${v}"${(i.register === 'link') === (v === 'link') ? ' checked' : ''}>${w}<span>${more}</span></label>`).join('')}</div>
+<p class="small if-form">The form asks for a name. Contact number, e-mail and address are optional.</p><label class="if-link">Paste the link here<input name="link" inputmode="url" maxlength="2000" value="${esc(i.link)}" placeholder="https://…" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
+<a class="who" href="#registration/${i.id || ''}"></a></div></fieldset>
+`;
 function write(item) {
   const mine = kept.get(place), e = item.kind === 'event', w = WORDS[item.kind]; let now = item; if (mine) { now = { ...item, changed: mine.changed }; item = { ...item, ...mine.data }; } let picture = item.picture;
   $('.view').innerHTML = `<form class="editor" novalidate><div class="head"><a class="up" href="#${item.kind}s">${w.many}</a><h1 class="hide">${item.id ? 'Change this ' + w.one : w.add}</h1></div>
 ${mine ? cameBack(mine) : ''}<div class="columns"><div class="left"><label class="title"><span class="hide">Title</span><textarea name="title" rows="1" maxlength="160" placeholder="${e ? 'What is it called?' : 'Title'}">${esc(item.title)}</textarea></label>${writer(e ? 'What is it about? Who can come? What should people bring?' : 'Write here …')}</div>
 <div class="right">
 <fieldset class="save"><p class="state"></p><p class="buttons"></p><p class="links"></p></fieldset>
-${e ? `<fieldset><legend>When and where</legend><label>Day<input type="date" name="day" value="${item.day}" min="2000-01-01" max="2099-12-31"></label><div class="pair"><label>Starts<input type="time" name="time" value="${item.time}"></label><label>Ends<input type="time" name="until_time" value="${item.until_time}"></label></div><label>Last day, if it takes more than one<input type="date" name="until_day" value="${item.until_day}" min="2000-01-01" max="2099-12-31"></label><p class="small sum" aria-live="polite"></p><label>Where<input name="place" maxlength="200" value="${esc(item.place)}" placeholder="The place, or the address"></label></fieldset>` : `<fieldset><legend>Date</legend><label><span class="hide">Date</span><input type="date" name="day" value="${item.day}" min="2000-01-01" max="2099-12-31"></label><p class="small sum" aria-live="polite"></p></fieldset>`}
+${e ? `<fieldset><legend>When and where</legend><label>Day<input type="date" name="day" value="${item.day}" min="2000-01-01" max="2099-12-31"></label><div class="pair"><label>Starts<input type="time" name="time" value="${item.time}"></label><label>Ends<input type="time" name="until_time" value="${item.until_time}"></label></div><label>Last day, if it takes more than one<input type="date" name="until_day" value="${item.until_day}" min="2000-01-01" max="2099-12-31"></label><p class="small sum" aria-live="polite"></p><label>Where<input name="place" maxlength="200" value="${esc(item.place)}" placeholder="The place, or the address"></label></fieldset>
+${registerBox(item)}` : `<fieldset><legend>Date</legend><label><span class="hide">Date</span><input type="date" name="day" value="${item.day}" min="2000-01-01" max="2099-12-31"></label><p class="small sum" aria-live="polite"></p></fieldset>`}
 <fieldset class="picture"><legend>Picture</legend><div class="shot"></div><p class="buttons"><button type="button" class="choose">Choose a picture</button><button type="button" class="remove">Remove</button></p><label class="alt">What’s in the picture? For people who can’t see it<input name="words" maxlength="300" value="${esc(item.words)}"></label></fieldset>
 <p class="delete"><button type="button" class="red">Delete this ${w.one}</button></p></div></div></form>`;
   const f = $('.editor'), blocks = text(f, item.body), t = f.title;
   const grow = () => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }; t.addEventListener('input', () => { if (/\n/.test(t.value)) t.value = t.value.replace(/\n+/g, ' '); grow(); }); onwards(f); grow(); document.fonts?.ready.then(grow);
-  const days = () => ({ day: f.day.value, ...(e ? { time: f.time.value, until_time: f.until_time.value, until_day: f.until_day.value, place: f.place.value.trim() } : {}) });
+  const days = () => ({ day: f.day.value, ...(e ? { time: f.time.value, until_time: f.until_time.value, until_day: f.until_day.value, place: f.place.value.trim(), register: f.register.checked ? f.how.value : '', link: f.link.value.trim() } : {}) });
   const data = () => ({ title: f.title.value.trim(), body: blocks(), picture, words: f.words.value.trim(), ...days() });
   let saved = mine ? '' : JSON.stringify(data()); open = { unsaved: () => JSON.stringify(data()) !== saved, text: () => ({ data: data(), changed: now.changed }) }; throwAway(f);
   const sum = () => { const d = days(); $('.sum', f).textContent = !isDay(d.day) ? '' : e ? when(d, today()) + '.' + ((d.until_day || d.day) < today() ? ` This is in the past. It’s deleted by itself on ${dayWords(leaves(d), today())}.` : '') : d.day > today() ? `It appears on the website on ${dayWords(d.day, today())}.` : ''; };
+  const signs = () => { if (!e) return; const n = now.signups || 0, w = $('.who', f), how = f.how.value; $('.if-register', f).hidden = !f.register.checked; $('.if-form', f).hidden = how !== 'form'; $('.if-link', f).hidden = how !== 'link'; w.hidden = !n; w.textContent = `${people(n)} registered. See the list`; w.href = '#registration/' + now.id; };
   const shot = () => { $('.shot', f).innerHTML = picture ? `<img src="/pictures/${picture}" alt="">` : ''; $('.choose', f).textContent = picture ? 'Choose another' : 'Choose a picture'; $('.remove', f).hidden = $('.alt', f).hidden = !picture; };
   const look = () => {
     const live = now.shown && (e || now.day <= today()), site = `${base()}/${now.kind}s/${now.slug}`;
     $('.state', f).innerHTML = !now.id ? 'Not saved yet' : live ? '<b class="on">On the website</b>' : now.shown ? `<b class="later">Appears on ${esc(dayWords(now.day, today()))}</b>` : '<b>Draft.</b> Visitors can’t see it.';
     $('.buttons', f).innerHTML = now.shown ? '<button class="main" value="save">Save changes</button><button type="button" class="off">Take it off the website</button>' : '<button class="main" value="publish">Publish</button><button type="button" class="draft">Save as a draft</button>';
     $('.links', f).innerHTML = now.id ? live ? `<a href="${site}" target="_blank" rel="noopener">See it on the website</a>` : `<a href="/admin/look/${now.id}" target="_blank" rel="noopener">See how it looks</a>` : ''; $('.delete', f).hidden = !now.id;
-    const off = $('.off', f), draft = $('.draft', f); if (off) off.onclick = () => save(false, 'Taken off the website. It’s a draft now.'); if (draft) draft.onclick = () => save(false, 'Draft saved.');
+    signs(); const off = $('.off', f), draft = $('.draft', f); if (off) off.onclick = () => save(false, 'Taken off the website. It’s a draft now.'); if (draft) draft.onclick = () => save(false, 'Draft saved.');
     document.title = (now.title || w.add) + ' – Admin';
   };
-  let busy = false; async function save(shown, said, force = false) {
-    if (busy) return; busy = true; $$('.save button', f).forEach(b => b.disabled = true);
+  let busy = false; const save = (...how) => busy ? saving : saving = send(...how); async function send(shown, said, force = false) {
+    busy = true; $$('.save button', f).forEach(b => b.disabled = true);
     const d = data(), was = JSON.stringify(d);
     try {
       if (!d.title) { t.focus(); throw new Problem('Give it a title first.'); } if (!isDay(d.day)) { f.day.focus(); throw new Problem(e ? 'Fill in the day first.' : 'Fill in the date first.'); }
+      if (d.register === 'link' && !d.link) { f.link.focus(); throw new Problem('Paste the link for the registration first.'); }
       const r = await ask('item', { method: 'POST', data: { ...d, id: now.id || '', kind: now.kind, shown, changed: now.changed, force } }); now = r.item; saved = was; kept.drop(place); $('.back', f)?.remove();
       const { body, picture: p, words, first, made, starts, ...short } = now, i = all.items.findIndex(x => x.id === now.id); if (i < 0) all.items.push(short); else all.items[i] = short; all.items.sort((a, b) => (b.day + b.time).localeCompare(a.day + a.time) || b.changed - a.changed);
-      if (place !== `${now.kind}/${now.id}`) { place = `${now.kind}/${now.id}`; history.replaceState(null, '', '#' + place); }
+      if (place !== `${now.kind}/${now.id}`) { const still = location.hash === '#' + place; place = `${now.kind}/${now.id}`; if (still) history.replaceState(null, '', '#' + place); }
       const site = `${base()}/${now.kind}s/${now.slug}`, live = now.shown && (e || now.day <= today()); note(said, false, live ? `<a href="${site}" target="_blank" rel="noopener">See it</a>` : '');
     } catch (x) {
-      if (x.status === 409) { const c = x.more.item, a = await question('<h2>Somebody else changed this</h2><p>It was saved from another phone or computer while you had it open here. Which one should stay?</p>', [['mine', 'Mine', 'main'], ['theirs', 'Theirs'], ['', 'Decide later']]); busy = false; if (a === 'mine') return save(shown, said, true); if (a === 'theirs') { open = null; kept.drop(place); return write(c); } }
+      if (x.status === 409) { const c = x.more.item, a = await question('<h2>Somebody else changed this</h2><p>It was saved from another phone or computer while you had it open here. Which one should stay?</p>', [['mine', 'Mine', 'main'], ['theirs', 'Theirs'], ['', 'Decide later']]); busy = false; if (a === 'mine') return send(shown, said, true); if (a === 'theirs') { open = null; kept.drop(place); return write(c); } }
       else failed(x);
     }
     busy = false; if (f.isConnected) look();
   }
   f.addEventListener('submit', x => { x.preventDefault(); save(true, now.shown ? 'Saved.' : f.day.value > today() && !e ? 'Saved. It appears on that day.' : 'Published.'); });
-  f.addEventListener('input', sum);
+  f.addEventListener('input', () => { sum(); signs(); });
   $('.choose', f).onclick = () => pick(async file => { const p = await upload(file); if (p) { picture = p.id; shot(); } }); $('.remove', f).onclick = () => { picture = ''; f.words.value = ''; shot(); };
   $('.delete button', f).onclick = async () => {
-    if (await question(`<h2>Delete “${esc(now.title)}”?</h2><p>It’s gone for good, and you can’t get it back.${now.shown ? ' If you only want to hide it, take it off the website instead.' : ''}</p>`, [['', 'Keep it', 'main'], ['delete', 'Delete it', 'red']]) !== 'delete') return;
+    if (await question(`<h2>Delete “${esc(now.title)}”?</h2><p>It’s gone for good, and you can’t get it back.${now.signups ? ` ${people(now.signups)} registered for it: that list is deleted, too.` : ''}${now.shown ? ' If you only want to hide it, take it off the website instead.' : ''}</p>`, [['', 'Keep it', 'main'], ['delete', 'Delete it', 'red']]) !== 'delete') return;
     try { await ask('item?id=' + now.id, { method: 'DELETE' }); all.items = all.items.filter(x => x.id !== now.id); open = null; kept.drop(place); note('Deleted.'); location.hash = now.kind + 's'; } catch (x) { failed(x); }
   };
   sum(); shot(); look(); if (!item.id && matchMedia('(min-width:861px)').matches) t.focus();
@@ -368,10 +406,10 @@ function pageForm(name, title, inside, data) {
   const mine = kept.get(name); let page = all.pages[name]; const there = name === 'setup' ? base() || '/' : `${base()}/${name}`;
   $('.view').innerHTML = `<form class="editor single" novalidate><div class="head"><h1>${title}</h1><span class="right-links"><a href="${there}" target="_blank" rel="noopener">See it on the website</a><button class="main">Save changes</button></span></div>${mine ? cameBack(mine) : ''}${inside}${name === 'join' ? '' : '<p class="last"><button class="main">Save changes</button></p>'}</form>`;
   const f = $('.editor'), read = data(f, page); let saved = mine ? '' : JSON.stringify(read()), changed = mine ? mine.changed : page.changed || 0; open = { unsaved: () => JSON.stringify(read()) !== saved, text: () => ({ data: read(), changed }) }; throwAway(f); document.title = title + ' – Admin';
-  const save = async (force = false) => {
+  const save = () => saving = send(); const send = async (force = false) => {
     const b = $$('button.main', f), busy = on => b.forEach(x => x.disabled = on), d = read(), was = JSON.stringify(d); busy(true);
     try { const r = await ask('page', { method: 'POST', data: { name, data: d, changed, force } }); page = all.pages[name] = r.page; changed = page.changed || 0; if (r.join) all.pages.join = r.join; saved = was; kept.drop(name); $('.back', f)?.remove(); $('.start', f)?.remove(); note('Saved.', false, `<a href="${there}" target="_blank" rel="noopener">See it</a>`); }
-    catch (x) { if (x.status === 409) { const a = await question('<h2>Somebody else changed this page</h2><p>It was saved from another phone or computer while you had it open here. Which one should stay?</p>', [['mine', 'Mine', 'main'], ['theirs', 'Theirs'], ['', 'Decide later']]); if (a === 'mine') { busy(false); return save(true); } if (a === 'theirs') { all = await ask('all'); open = null; kept.drop(name); return FORMS[name](); } } else failed(x); }
+    catch (x) { if (x.status === 409) { const a = await question('<h2>Somebody else changed this page</h2><p>It was saved from another phone or computer while you had it open here. Which one should stay?</p>', [['mine', 'Mine', 'main'], ['theirs', 'Theirs'], ['', 'Decide later']]); if (a === 'mine') { busy(false); return send(true); } if (a === 'theirs') { all = await ask('all'); open = null; kept.drop(name); return FORMS[name](); } } else failed(x); }
     busy(false);
   };
   f.addEventListener('submit', e => { e.preventDefault(); save(); }); onwards(f);

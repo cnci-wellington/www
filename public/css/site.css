@@ -168,6 +168,11 @@ h2>a,h3>a{text-decoration:none}
 .send h2{font-size:29px;margin-top:36px;padding-top:26px;border-top:1px solid #b5cbcf}.send h2+p{margin-top:6px}
 .send .btn{margin-top:28px;border:0;cursor:pointer;font-family:var(--text);min-width:150px}.send .wrong{color:var(--red);font-weight:700;font-size:20px;margin-bottom:10px}
 .trap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}.under{margin-top:26px;color:var(--quiet);font-size:18px}
+/* Registration for an event */
+.must{color:var(--red);font-weight:700}.events-page .ev div .must{margin-top:4px}
+.event .must{font-size:20px;margin-top:14px}.event .go{margin-top:14px}.event .leads{color:var(--quiet);font-size:17px;margin-top:10px;overflow-wrap:anywhere}
+.event>.send{grid-column:1/-1;margin-top:42px;scroll-margin-top:16px}.event>.send:first-child{margin-top:0}.event .send h1,.event .send h2{margin:0;padding:0;border:0;font-size:clamp(28px,2.6vw,36px)}.event .send .small{margin-top:8px}.event .send .wrong{margin:14px 0 0}.event .send .last{margin-top:20px}
+.btn:disabled{opacity:.55;cursor:default}.thanks h1.big{font-size:clamp(25px,2.4vw,32px);letter-spacing:0}.thanks .at{font-size:23px;line-height:1.35;margin-top:4px}.thanks .big+.at{margin-top:16px}
 
 @media(max-width:860px){
 body{font-size:18px}

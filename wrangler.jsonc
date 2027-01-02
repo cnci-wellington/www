@@ -1,5 +1,6 @@
-// The HymnShip website on Cloudflare: Workers & Pages > Create application > From Git repository > this repository.
-// Cloudflare reads this file. The video storage (R2, "hymnship-videos") has to be there first: see README.md.
+// The website of CNCI Wellington on Cloudflare: Workers & Pages > Create application > From Git repository > this repository.
+// Cloudflare reads this file. The first part of the address is the name: www.cnciwellington.workers.dev
+// No password goes in here: ADMIN_PASSWORD is a secret that you add in the dashboard (see README.md).
 {
   "name": "www",
   "main": "worker.js",
@@ -8,7 +9,13 @@
     "directory": "./public",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/video/*", "/check"]
+    "run_worker_first": ["/", "/draft", "/draft/*", "/posts", "/posts/*", "/events", "/events/*", "/contact", "/contact/", "/join", "/join/", "/prayer", "/prayer/", "/pictures/*", "/admin", "/admin/", "/admin/api/*", "/admin/look/*"]
   },
-  "r2_buckets": [{ "binding": "VIDEOS", "bucket_name": "hymnship-videos" }]
+  // Everything that is written at /admin, the pictures, who has registered for an event, and the prayer requests. Cloudflare makes this database by itself the first time
+  "d1_databases": [{ "binding": "DB", "database_name": "cnci-website" }],
+  // Every night: prayer requests that are four weeks old, and events that were over a month ago (with everybody who registered), are deleted (13:40 in London is the middle of the night in Wellington)
+  "triggers": { "crons": ["40 13 * * *"] },
+  // Keep what was added in the dashboard when the website is built again
+  "keep_vars": true,
+  "observability": { "enabled": true }
 }

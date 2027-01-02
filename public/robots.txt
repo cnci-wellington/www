@@ -1,3 +1,2 @@
 User-agent: *
-Disallow: /check
-Sitemap: https://www.hymnship.workers.dev/sitemap.xml
+Disallow:

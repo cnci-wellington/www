@@ -1,51 +1,111 @@
-# The HymnShip website
+# The website of CNCI Wellington
 
-This private repository is the website www.hymnship.workers.dev: what HymnShip does, the downloads, the tutorial videos and Help. Cloudflare reads it from here, and puts every change online by itself in a minute or two.
+The front page, posts, events (people can register for them), a form for prayer requests, Join us and Contact us. Everything is written on the website itself, at
+**`www.cnciwellington.workers.dev/admin`**. Nothing on the website leads there: whoever writes has to know the address.
 
-The installers and the web app are the files of the newest release in the other repository, `Software`, which is public (it holds only a README, and the releases). The website finds the newest version there by itself, so **a new version of HymnShip needs no change here**, except when Help changed. How to make a release is below.
+There is no password in this folder, and nothing about members.
 
-## The first time
+## The admin page
 
-Do these in this order, in the Cloudflare account with the address `hymnship`.
+It asks for a username and a password.
 
-1. **The video storage.** Open **R2** and switch it on. Choose **Create bucket** and name it `hymnship-videos`. Open the bucket, choose **Upload**, and drag in the 20 videos. Keep their names.
-2. **The website.** Open **Workers & Pages → Create application → From Git repository → GitHub**. Choose this repository. Keep `www` as the **project name**: it is the first part of the website's address. Leave the build command empty, then **Save and Deploy**.
-3. **Is everything there?** Open www.hymnship.workers.dev/check. It says in plain words what is still missing.
+- **Username:** Admin
+- **Password:** the one that is set on Cloudflare. It is in no file, so nobody can read it here.
 
-If step 2 comes before step 1, Cloudflare stops with a message about R2. Do step 1, then deploy again.
+### Set the password, or change it
 
-## A new version of HymnShip
+1. On Cloudflare, open **Workers & Pages**, then **www**.
+2. Open **Settings**. Under **Variables and Secrets**, press **Add**.
+3. Type: **Secret**. Name: **`ADMIN_PASSWORD`**. Value: the password. Three or four words that don't belong together are easy to remember and hard to guess.
+4. Press **Deploy**.
 
-In the public repository **Software**, not in this one:
+To change it, edit the same secret. Everybody who is signed in is then signed out. (Not under **Build**: variables there are only for putting the website online.)
 
-1. **Releases → Draft a new release.** A new release each time: don't put new files into an old one.
-2. **Choose a tag:** type `v` and the number, for example `v1.0.0`, and click **Create new tag**.
-3. The title: `HymnShip 1.0.0`. In the big box: what is new, one line for each thing.
-4. Drag in the five files, and keep their names: the four installers, and the web app as `HymnShip-1.0.0-Web.zip`. Computers see from these names that there is a new version.
-5. Tick **Set as the latest release**, then **Publish release**.
-6. Open www.hymnship.workers.dev/check. It says **Yes** when everything is right, or what is still wrong.
+After eight wrong tries, a connection has to wait a quarter of an hour.
 
-## Changing something
+### What can be done there
 
-| What | Where |
-|---|---|
-| A video | In R2, upload the new file with **the same name**. Nothing changes here. If its length changed, change `time` in `public/videos.json`. |
-| A new video | Upload the file to R2, then add a line to `public/videos.json`: a new number (`id`), the file's exact name, the title, the length, the group, and one sentence. |
-| Words on the home page | `public/index.html` |
-| Colours, sizes | `public/css/site.css` (the colours are at the top). Help has a few lines of its own in `public/css/help.css`. |
-| Pictures | `public/img`. `lake.svg` is the lake at the top of the home page and `boat.svg` the boat on it, `hills.svg` the hills above the links at the bottom of every page, `run.webp` the picture of HymnShip on the water, `share.jpg` the picture that WhatsApp and Facebook show beside a link to this website. |
-| Help | `public/help.html` and the folder `public/help`. They are the manual inside HymnShip. A new version of HymnShip brings new ones. |
-| The Setup Guide and the manual as PDF | `public/docs` |
-| The songs and Bibles to start with | `public/files/HymnShip-Starter-Library.zip`: eight hymns and two Bibles that everyone may share. Only put songs in it that are free of copyright. |
+| | |
+| --- | --- |
+| **Posts** | News: a title, the text, a picture, the date. A post with a later date appears on that day |
+| **Events** | The day and the time, where, the text, a picture. An event moves to "Past events" by itself, and is deleted one month after it is over. If people have to register, tick "Registration required": see below |
+| **Event registration** | Everybody who has registered with the form: one table for each event. Delete somebody, or save the list as an Excel file |
+| **Prayer requests** | What people have sent with the form on the website: read it, mark it as prayed for, delete it, or save the list as an Excel file |
+| **Contact us** | The contact person's name, phone and e-mail, the Facebook page, and where the Sunday service is. What stays empty isn't shown |
+| **Join us** | The text of that page. It starts with a first text: check that it is right |
+| **Setup** | The rest of the front page: the title and the two lines on the big picture, "Every week" with the time of the service, the words under "Join us", the questions of "Your first Sunday", and the words on the page for prayer requests |
 
-## What the files are
+**Publish** puts it on the website at once. **Save as a draft** keeps it for later: only whoever is signed in can see it.
+If a phone closes the page while somebody is writing, the text is back when that page is opened again on the same phone. **Sign out** clears it.
+Pictures are made smaller by themselves. Ask the people in a photo first, and the parents of children.
 
-| File | What it does |
-|---|---|
-| `wrangler.jsonc` | Tells Cloudflare the name (`www`) and connects the video storage. |
-| `worker.js` | Plays the videos from the storage, and makes the page `/check`. |
-| `public/js/download.js` | Asks GitHub for the newest version. The download buttons and their sizes come from there. |
-| `public/videos.json` | The list of the videos. |
-| `public/fonts` | The letters: Marcellus for the titles, Alegreya Sans for the rest. Both are free; their licences are beside them. |
+### When people have to register for an event
 
-Everything in `public` is open to everyone on the internet. Never put a password, a key or anything private in this repository: the website doesn't need one.
+Open the event, tick **Registration required**, and choose one of the two:
+
+- **Form**: a form on the page of the event. The name is required; contact number, e-mail and address are optional.
+- **Link**: paste an address, for example of a Google form. The button "Register" then takes people there, and the list is there, too.
+
+The event then says "Registration required", also in the lists and on the front page. The form closes by itself when the event is over. To close it sooner, take the tick away: the list stays.
+
+The lists in **Event registration** are private:
+
+- They are never shown on the website. **Whoever has the password can read them.**
+- The list of an event is deleted **together with the event**: one month after it is over, or at once if somebody deletes the event. An Excel file that somebody saved isn't: delete it when it is no longer needed.
+- The website sends no e-mail when somebody registers.
+
+### Prayer requests are private
+
+- They are never shown on the website. **Whoever has the password can read them**, so give it only to people who may.
+- Each one is deleted by itself **four weeks** after it was sent. An Excel file that somebody saved isn't: delete it when it is no longer needed.
+- The website sends no e-mail when a new one arrives. The menu of the admin page shows how many are new.
+- To stop taking them, open **Setup** and take the tick away at "Show this page on the website".
+
+## Everybody can see the website
+
+That is what `"ready": true` in `details.json` means. Google may list it, too.
+
+To take it away from visitors for a while, change it to `"ready": false`. Then they see only the logo, the name, and "Our new website is on its way",
+and the whole website is at **`/draft`** (`www.cnciwellington.workers.dev/draft`), for those who know that address. Nothing that was written gets lost.
+
+## The file details.json
+
+It has only two things in it:
+
+| In the file | What it is |
+| --- | --- |
+| `ready` | Whether everybody can see the website: see above |
+| `setup` | The texts that **Setup** starts with. As soon as somebody has saved something there, the website uses what is saved, and no longer these |
+
+To change `ready` on GitHub, open the file, press the pencil, change the word, and press **Commit changes**. It is online in about a minute.
+If a quote or a comma is missing, Cloudflare says that the build failed, and the website stays as it was.
+
+## Put it online the first time
+
+1. In the church's Cloudflare: **Workers & Pages › Create application › From Git repository**, and choose the repository.
+2. The name has to be **`www`**, as in `wrangler.jsonc`. Press **Deploy**. Cloudflare also makes the database (`cnci-website`).
+3. Set the password, as above.
+
+From then on, every change on GitHub goes online by itself. What was written at /admin is in the database: a change on GitHub doesn't touch it.
+When a newer version keeps more than before, the database gets what it needs by itself, with the first visit.
+**Deleting the database on Cloudflare deletes all of it for good.**
+
+## What is where
+
+| File | What it is |
+| --- | --- |
+| `details.json` | Whether the website is ready, and the first texts |
+| `worker.js` | Answers every address |
+| `pages.js` | How the pages are put together |
+| `store.js` | The database: posts, events and who has registered, Contact us, Join us, the setup, pictures, prayer requests |
+| `wrangler.jsonc` | The name, the database, and the hour of the night when old prayer requests, and old events with their lists, are deleted |
+| `admin.js` | Signing in, and everything that the admin page saves |
+| `prayer.js` | What is sent with the form for prayer requests |
+| `register.js` | What is sent with the form for an event |
+| `public/admin` | The admin page itself, and how the Excel file is made (`xlsx.js`) |
+| `public/css/site.css` | Colours, typefaces, sizes |
+| `public/js` | How a text is kept (`text.js`), days and times (`dates.js`) |
+| `public/img` | The logo, the city (`city.jpg`, `band.jpg`), and the picture that is shown with a shared link (`share.jpg`) |
+
+The picture of the city is a still from the church's own announcement video.
+The typefaces are Marcellus and Alegreya Sans, both free under the SIL Open Font License (in `public/fonts`).
